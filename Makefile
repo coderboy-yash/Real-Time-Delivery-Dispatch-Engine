@@ -99,12 +99,14 @@ demo: ## Run demo API and UI together (Ctrl+C stops both)
 	wait
 
 .PHONY: dev
-dev: build ## Run EVERYTHING: gateway, location, simulator, demo API, UI (Ctrl+C stops all)
+dev: build ## Run EVERYTHING: all services, simulator, demo API, UI (Ctrl+C stops all)
 	@mkdir -p logs; \
 	trap 'kill 0' INT TERM; \
+	bin/jobs      > logs/jobs.log      2>&1 & \
 	bin/gateway   > logs/gateway.log   2>&1 & \
 	bin/location  > logs/location.log  2>&1 & \
 	sleep 2; \
+	bin/dispatch  > logs/dispatch.log  2>&1 & \
 	bin/simulator > logs/simulator.log 2>&1 & \
 	DEMO_MODE=true bin/demo-api > logs/demo-api.log 2>&1 & \
 	(cd web && npm run dev) & \

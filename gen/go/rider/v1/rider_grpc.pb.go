@@ -29,8 +29,9 @@ const (
 // RiderService is the long-lived connection between a rider's app and the
 // platform: one bidirectional gRPC stream per online rider.
 //
-//	rider  -> server : Hello (first message), GPS updates, answers to offers
-//	server -> rider  : order offers, the final result of each offer
+//	rider  -> server : Hello (first message), GPS updates, answers to offers,
+//	                   trip progress (arrived, picked up, delivered)
+//	server -> rider  : job offers, the final result of each offer
 //
 // One stream instead of many small requests: the server can push an offer the
 // moment it decides, and a broken stream is itself a signal that the rider
@@ -67,8 +68,9 @@ type RiderService_ConnectClient = grpc.BidiStreamingClient[ConnectRequest, Conne
 // RiderService is the long-lived connection between a rider's app and the
 // platform: one bidirectional gRPC stream per online rider.
 //
-//	rider  -> server : Hello (first message), GPS updates, answers to offers
-//	server -> rider  : order offers, the final result of each offer
+//	rider  -> server : Hello (first message), GPS updates, answers to offers,
+//	                   trip progress (arrived, picked up, delivered)
+//	server -> rider  : job offers, the final result of each offer
 //
 // One stream instead of many small requests: the server can push an offer the
 // moment it decides, and a broken stream is itself a signal that the rider

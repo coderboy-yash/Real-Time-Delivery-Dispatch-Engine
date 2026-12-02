@@ -23,8 +23,24 @@ stream.Send(&riderv1.ConnectRequest{Payload: &riderv1.ConnectRequest_Location{
         RecordedAt: timestamppb.Now(),
     }}})
 
-// 3. Receive job offers on the same stream (next release).
-msg, err := stream.Recv()`;
+// 3. Receive job offers on the same stream, and answer.
+msg, _ := stream.Recv()
+if offer := msg.GetOffer(); offer != nil {
+    stream.Send(&riderv1.ConnectRequest{Payload: &riderv1.ConnectRequest_OfferAnswer{
+        OfferAnswer: &riderv1.OfferAnswer{OfferId: offer.GetOfferId(), Accepted: true}}})
+}`;
+
+const JOBS_CURL = `# Create a job (pickup -> drop). Retrying with the same key returns the same job.
+curl -X POST http://127.0.0.1:8080/v1/jobs \\
+  -H 'Idempotency-Key: order-1042' \\
+  -d '{"pickup": {"lat": 12.9716, "lng": 77.6412},
+       "drop":   {"lat": 12.9352, "lng": 77.6245}}'
+
+# Follow it: status, assigned rider, pickup ETA and the full timeline.
+curl http://127.0.0.1:8080/v1/jobs/{id}
+
+# Cancel before pickup.
+curl -X POST http://127.0.0.1:8080/v1/jobs/{id}/cancel`;
 
 export function Developers() {
   return (
@@ -47,8 +63,8 @@ export function Developers() {
           />
           <Surface
             title="Jobs API"
-            badge={<Badge tone="next">Next release</Badge>}
-            body="REST + OpenAPI. Idempotent POST /v1/jobs, per-key rate limits."
+            badge={<Badge tone="live">Live</Badge>}
+            body="REST. Idempotent POST /v1/jobs, job status and timeline, cancel."
           />
           <Surface
             title="Webhooks"
@@ -85,9 +101,10 @@ export function Developers() {
                 msg="LocationUpdate { position, heading_degrees, speed_mps, recorded_at }"
                 note="Every 2–5 s while online."
               />
-              <Row dir="App → Engine" msg="OfferAnswer { offer_id, accepted }" note="Next release." muted />
-              <Row dir="Engine → App" msg="Offer { offer_id, order_id, pickup, drop, pickup_eta_seconds, expires_at }" note="Next release." muted />
-              <Row dir="Engine → App" msg="OfferResult { offer_id, outcome }" note="Next release." muted />
+              <Row dir="Engine → App" msg="Offer { offer_id, job_id, pickup, drop, pickup_eta_seconds, expires_at }" note="A job for this rider; 15 s to answer." />
+              <Row dir="App → Engine" msg="OfferAnswer { offer_id, accepted }" note="Accept or decline. No answer = expired." />
+              <Row dir="Engine → App" msg="OfferResult { offer_id, outcome }" note="ASSIGNED, EXPIRED or CANCELLED." />
+              <Row dir="App → Engine" msg="TripUpdate { job_id, stage, at }" note="ARRIVED_AT_PICKUP → PICKED_UP → DELIVERED." />
             </tbody>
           </table>
 
@@ -107,14 +124,31 @@ export function Developers() {
           </ul>
         </Panel>
 
-        <Panel title="Try it with grpcurl">
+        <Panel title="Jobs API" action={<Badge tone="live">v1 · Live</Badge>}>
+          <dl className="mb-3 grid grid-cols-[140px_1fr] gap-y-1.5 text-[13px]">
+            <dt className="text-neutral-500">Base URL</dt>
+            <dd className="font-mono text-neutral-200">http://127.0.0.1:8080 (sandbox)</dd>
+            <dt className="text-neutral-500">Endpoints</dt>
+            <dd className="font-mono text-[12px] leading-relaxed text-neutral-200">
+              POST /v1/jobs · GET /v1/jobs/{"{id}"} · POST /v1/jobs/{"{id}"}/cancel · GET /v1/jobs
+            </dd>
+            <dt className="text-neutral-500">Guarantees</dt>
+            <dd className="text-neutral-300">
+              Idempotency-Key for safe retries · a rider never gets two jobs (enforced by the database) · every status
+              change recorded in the timeline
+            </dd>
+          </dl>
+          <Code>{JOBS_CURL}</Code>
+        </Panel>
+
+        <Panel title="Try the Rider Stream API with grpcurl">
           <Code>{GRPCURL}</Code>
           <p className="mt-2 text-[12px] text-neutral-500">
             The rider appears on the Live operations map within about a second.
           </p>
         </Panel>
 
-        <Panel title="Go client">
+        <Panel title="Rider app in Go">
           <Code>{GO_EXAMPLE}</Code>
         </Panel>
       </div>

@@ -21,11 +21,14 @@ var DenseArea = geo.BBox{MinLat: 12.86, MinLng: 77.50, MaxLat: 13.08, MaxLng: 77
 
 // Status is the fleet's state, as shown in the demo UI.
 type Status struct {
-	Running int    `json:"running"` // riders currently started
-	Target  int    `json:"target"`  // riders requested
-	Seed    uint64 `json:"seed"`
-	Sent    int64  `json:"sent"` // positions sent since start
-	Reconns int64  `json:"reconnects"`
+	Running       int     `json:"running"` // riders currently started
+	Target        int     `json:"target"`  // riders requested
+	Seed          uint64  `json:"seed"`
+	Sent          int64   `json:"sent"` // positions sent since start
+	Reconns       int64   `json:"reconnects"`
+	Speed         float64 `json:"speed"`         // simulation speed (1 = real time)
+	JobsPerMinute int     `json:"jobsPerMinute"` // automatic job creation rate
+	JobsCreated   int64   `json:"jobsCreated"`
 }
 
 // Options configures a Fleet.
@@ -34,8 +37,10 @@ type Options struct {
 	Conns         []*grpc.ClientConn // riders are spread across these
 	Log           *slog.Logger
 	Area          geo.BBox // default DenseArea
-	RampPerSecond int      // riders started per second (default 100)
+	RampPerSecond int      // riders started per second (default 50)
 	MaxRouteCalls int      // concurrent Valhalla calls (default 4)
+	Speed         float64  // simulation speed (default 3: a delivery is watchable in minutes)
+	Jobs          JobCreator
 }
 
 // Fleet starts and stops riders to match a target count.
@@ -52,6 +57,11 @@ type Fleet struct {
 
 	sent    atomic.Int64
 	reconns atomic.Int64
+
+	jobs        JobCreator
+	log         *slog.Logger
+	jobsPerMin  atomic.Int64
+	jobsCreated atomic.Int64
 }
 
 // NewFleet returns an empty fleet. Call Run, then SetTarget.
@@ -65,12 +75,16 @@ func NewFleet(opts Options) *Fleet {
 	if opts.MaxRouteCalls == 0 {
 		opts.MaxRouteCalls = 4
 	}
-	f := &Fleet{rampRate: opts.RampPerSecond, wake: make(chan struct{}, 1), seed: 1}
+	if opts.Speed <= 0 {
+		opts.Speed = 3
+	}
+	f := &Fleet{rampRate: opts.RampPerSecond, wake: make(chan struct{}, 1), seed: 1, jobs: opts.Jobs, log: opts.Log}
 	f.cfg = riderConfig{
 		router:    opts.Router,
 		routeSem:  make(chan struct{}, opts.MaxRouteCalls),
 		conn:      func(i int) *grpc.ClientConn { return opts.Conns[i%len(opts.Conns)] },
 		area:      opts.Area,
+		speedup:   opts.Speed,
 		log:       opts.Log,
 		onSent:    func() { f.sent.Add(1) },
 		onFailure: func() { f.reconns.Add(1) },
@@ -100,11 +114,14 @@ func (f *Fleet) Status() Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return Status{
-		Running: len(f.cancels),
-		Target:  f.target,
-		Seed:    f.seed,
-		Sent:    f.sent.Load(),
-		Reconns: f.reconns.Load(),
+		Running:       len(f.cancels),
+		Target:        f.target,
+		Seed:          f.seed,
+		Sent:          f.sent.Load(),
+		Reconns:       f.reconns.Load(),
+		Speed:         f.cfg.speedup,
+		JobsPerMinute: int(f.jobsPerMin.Load()),
+		JobsCreated:   f.jobsCreated.Load(),
 	}
 }
 

@@ -47,6 +47,10 @@ func (f *fakePublisher) PublishLocation(_ context.Context, ev *eventsv1.RiderLoc
 	return nil
 }
 
+func (f *fakePublisher) PublishRiderEvent(context.Context, string, *eventsv1.RiderEvent) error {
+	return nil
+}
+
 func (f *fakePublisher) all() []*eventsv1.RiderLocationReported {
 	f.mu.Lock()
 	defer f.mu.Unlock()

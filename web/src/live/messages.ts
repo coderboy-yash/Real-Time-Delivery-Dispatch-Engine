@@ -11,11 +11,52 @@ export type Heartbeat = {
   serverTime: string; // RFC 3339
 };
 
-/** Every online rider. coords = [lng0, lat0, lng1, lat1, ...]. */
+/** Every online rider. coords = [lng0, lat0, lng1, lat1, ...].
+ *  states, parallel to ids: "a" available, "o" offered a job, "j" on a job. */
 export type RidersSnapshot = {
   t: number; // unix ms
   ids: string[];
   coords: number[];
+  states: ("a" | "o" | "j")[];
+};
+
+export type Point = { lat: number; lng: number };
+
+export type JobStatus =
+  | "SEARCHING"
+  | "OFFERED"
+  | "ASSIGNED"
+  | "AT_PICKUP"
+  | "PICKED_UP"
+  | "DELIVERED"
+  | "CANCELLED"
+  | "UNASSIGNED";
+
+export type Job = {
+  id: string;
+  status: JobStatus;
+  source: "api" | "console" | "simulator";
+  pickup: Point;
+  drop: Point;
+  regionId: string;
+  route?: { polyline: string; distanceM: number; durationS: number };
+  riderId?: string;
+  attempts: number;
+  pickupEtaS?: number;
+  createdAt: string;
+  assignedAt?: string;
+  pickedUpAt?: string;
+  finishedAt?: string;
+  history?: { status: JobStatus; detail: string; at: string }[];
+};
+
+export type JobStats = {
+  createdLastMin: number;
+  open: number;
+  avgAssignSeconds: number | null;
+  acceptanceRate: number | null;
+  avgPickupEtaS: number | null;
+  deliveredLast10m: number;
 };
 
 export type SimStatus = {
@@ -24,6 +65,9 @@ export type SimStatus = {
   seed: number;
   sent: number;
   reconnects: number;
+  speed: number;
+  jobsPerMinute: number;
+  jobsCreated: number;
 };
 
 export type Component = {
@@ -40,6 +84,7 @@ export type Stats = {
   updatesPerSec: number | null;
   consumerLag: number | null;
   simulator: SimStatus | null;
+  jobs: JobStats | null;
   components: Component[] | null;
 };
 
@@ -47,4 +92,5 @@ export type ServerMessage =
   | { type: "hello"; data: Hello }
   | { type: "heartbeat"; data: Heartbeat }
   | { type: "riders"; data: RidersSnapshot }
-  | { type: "stats"; data: Stats };
+  | { type: "stats"; data: Stats }
+  | { type: "jobs"; data: { jobs: Job[] } };

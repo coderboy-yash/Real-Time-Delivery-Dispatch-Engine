@@ -6,6 +6,7 @@
 //	GATEWAY_GRPC_ADDR     gRPC listen address (default 127.0.0.1:9090)
 //	METRICS_ADDR          /metrics and /healthz (default 127.0.0.1:9101)
 //	KAFKA_BROKERS         comma-separated (default localhost:19092)
+//	VALKEY_ADDR           for rider inboxes (default localhost:16379)
 //	RIDER_RATE_PER_SEC    sustained updates per rider (default 2)
 //	RIDER_BURST           burst size per rider (default 4)
 //	LOG_LEVEL             debug | info | warn | error (default info)
@@ -21,6 +22,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/valkey-io/valkey-go"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/reflection"
@@ -46,6 +48,7 @@ func mainErr() error {
 	grpcAddr := env.String("GATEWAY_GRPC_ADDR", "127.0.0.1:9090")
 	metricsAddr := env.String("METRICS_ADDR", "127.0.0.1:9101")
 	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
+	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
 	ratePerSec := env.Int("RIDER_RATE_PER_SEC", 2)
 	burst := env.Int("RIDER_BURST", 4)
 	levelName := env.String("LOG_LEVEL", "info")
@@ -70,6 +73,12 @@ func mainErr() error {
 	if err := kafka.Ping(ctx, producer); err != nil {
 		return err
 	}
+
+	vk, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{valkeyAddr}, DisableCache: true})
+	if err != nil {
+		return fmt.Errorf("valkey: %w", err)
+	}
+	defer vk.Close()
 
 	reg := metrics.NewRegistry()
 	pub := gateway.NewKafkaPublisher(producer, log, reg)
@@ -137,5 +146,6 @@ func mainErr() error {
 	}
 
 	metricsServer := &http.Server{Handler: metrics.Handler(reg), ReadHeaderTimeout: 5 * time.Second}
-	return run.Run(ctx, log, serveGRPC, run.HTTPServer(metricsServer, metricsLn, shutdownTimeout))
+	subscribeInboxes := func(ctx context.Context) error { return srv.Inboxes().Subscribe(ctx, vk, log) }
+	return run.Run(ctx, log, serveGRPC, subscribeInboxes, run.HTTPServer(metricsServer, metricsLn, shutdownTimeout))
 }

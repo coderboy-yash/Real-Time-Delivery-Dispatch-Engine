@@ -14,6 +14,18 @@ type RidersSnapshot struct {
 	At     int64     `json:"t"` // unix ms
 	IDs    []string  `json:"ids"`
 	Coords []float64 `json:"coords"`
+	// States, parallel to IDs: "a" available, "o" offered a job, "j" on a job.
+	States []string `json:"states"`
+}
+
+// JobStats are the job KPIs.
+type JobStats struct {
+	CreatedLastMin   int      `json:"createdLastMin"`
+	Open             int      `json:"open"`
+	AvgAssignSeconds *float64 `json:"avgAssignSeconds"`
+	AcceptanceRate   *float64 `json:"acceptanceRate"`
+	AvgPickupETAS    *float64 `json:"avgPickupEtaS"`
+	DeliveredLast10m int      `json:"deliveredLast10m"`
 }
 
 // Stats is the metrics strip.
@@ -23,6 +35,7 @@ type Stats struct {
 	UpdatesPerSec *float64    `json:"updatesPerSec"` // null until two samples
 	ConsumerLag   *int64      `json:"consumerLag"`   // null if unknown
 	Simulator     *SimStatus  `json:"simulator"`     // null if not running
+	Jobs          *JobStats   `json:"jobs"`          // null if unavailable
 	Components    []Component `json:"components"`    // health of each dependency
 }
 
@@ -44,11 +57,14 @@ type HealthCheck struct {
 
 // SimStatus mirrors the simulator's /status.
 type SimStatus struct {
-	Running    int    `json:"running"`
-	Target     int    `json:"target"`
-	Seed       uint64 `json:"seed"`
-	Sent       int64  `json:"sent"`
-	Reconnects int64  `json:"reconnects"`
+	Running       int     `json:"running"`
+	Target        int     `json:"target"`
+	Seed          uint64  `json:"seed"`
+	Sent          int64   `json:"sent"`
+	Reconnects    int64   `json:"reconnects"`
+	Speed         float64 `json:"speed"`
+	JobsPerMinute int     `json:"jobsPerMinute"`
+	JobsCreated   int64   `json:"jobsCreated"`
 }
 
 // RiderPos is one rider's position.
@@ -66,6 +82,9 @@ type Sources struct {
 	EndOffsets  func(ctx context.Context) (int64, error) // total messages ever written to rider-locations
 	ConsumerLag func(ctx context.Context) (int64, error) // location service's unprocessed messages
 	Simulator   func(ctx context.Context) (*SimStatus, error)
+	RiderStates func(ctx context.Context) (map[string]string, error) // rider -> offered | on_job
+	Jobs        func(ctx context.Context) (any, error)               // live job list (JSON-ready)
+	JobStats    func(ctx context.Context) (*JobStats, error)
 	Health      []HealthCheck
 }
 
@@ -112,7 +131,18 @@ func (c *Collector) collect(ctx context.Context) {
 	if err != nil {
 		c.log.Warn("riders snapshot failed", "error", err)
 	} else {
-		c.hub.Publish(Message{Type: "riders", Data: compact(riders, now)})
+		var states map[string]string
+		if c.src.RiderStates != nil {
+			states, _ = c.src.RiderStates(ctx)
+		}
+		c.hub.Publish(Message{Type: "riders", Data: compact(riders, states, now)})
+	}
+	if c.src.Jobs != nil {
+		if list, err := c.src.Jobs(ctx); err == nil {
+			c.hub.Publish(Message{Type: "jobs", Data: list})
+		} else {
+			c.log.Warn("jobs snapshot failed", "error", err)
+		}
 	}
 
 	var stats Stats
@@ -137,15 +167,31 @@ func (c *Collector) collect(ctx context.Context) {
 	if sim, err := c.src.Simulator(ctx); err == nil {
 		stats.Simulator = sim
 	}
+	if c.src.JobStats != nil {
+		if js, err := c.src.JobStats(ctx); err == nil {
+			stats.Jobs = js
+		}
+	}
 	stats.Components = c.checkHealth(ctx)
 	c.hub.Publish(Message{Type: "stats", Data: stats})
 }
 
-func compact(riders []RiderPos, now time.Time) RidersSnapshot {
-	s := RidersSnapshot{At: now.UnixMilli(), IDs: make([]string, len(riders)), Coords: make([]float64, 0, 2*len(riders))}
+var stateCodes = map[string]string{"offered": "o", "on_job": "j"}
+
+func compact(riders []RiderPos, states map[string]string, now time.Time) RidersSnapshot {
+	s := RidersSnapshot{
+		At:     now.UnixMilli(),
+		IDs:    make([]string, len(riders)),
+		Coords: make([]float64, 0, 2*len(riders)),
+		States: make([]string, len(riders)),
+	}
 	for i, r := range riders {
 		s.IDs[i] = r.ID
 		s.Coords = append(s.Coords, round5(r.Lng), round5(r.Lat))
+		s.States[i] = "a"
+		if code, ok := stateCodes[states[r.ID]]; ok {
+			s.States[i] = code
+		}
 	}
 	return s
 }

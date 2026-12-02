@@ -9,6 +9,8 @@
 //	VALKEY_ADDR       default localhost:16379
 //	KAFKA_BROKERS     default localhost:19092
 //	SIMULATOR_URL     simulator control API (default http://127.0.0.1:8091)
+//	JOBS_URL          Jobs API (default http://127.0.0.1:8080)
+//	POSTGRES_DSN      read-only view of jobs for the live map
 //	SNAPSHOT_EVERY    how often the UI gets a new snapshot (default 1s)
 //	LOG_LEVEL         debug | info | warn | error (default info)
 //	SHUTDOWN_TIMEOUT  how long to wait for in-flight requests (default 10s)
@@ -22,11 +24,15 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/demoapi"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobsapi"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/config"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
@@ -52,7 +58,8 @@ func mainErr() error {
 	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
 	simURL := env.String("SIMULATOR_URL", "http://127.0.0.1:8091")
 	valhallaURL := env.String("VALHALLA_URL", "http://localhost:8012")
-	postgresAddr := env.String("POSTGRES_ADDR", "localhost:15432")
+	jobsURL := env.String("JOBS_URL", "http://127.0.0.1:8080")
+	dsn := env.String("POSTGRES_DSN", "postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable")
 	gatewayAddr := env.String("GATEWAY_GRPC_ADDR", "127.0.0.1:9090")
 	locationMetrics := env.String("LOCATION_METRICS_URL", "http://127.0.0.1:9102/healthz")
 	snapshotEvery := env.Duration("SNAPSHOT_EVERY", time.Second)
@@ -80,6 +87,14 @@ func mainErr() error {
 	}
 	defer vk.Close()
 	store := location.NewStore(vk)
+	riderStates := dispatch.NewRiders(vk)
+
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return fmt.Errorf("postgres: %w", err)
+	}
+	defer pool.Close()
+	jobStore := jobs.NewStore(pool)
 
 	kc, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
@@ -124,8 +139,32 @@ func mainErr() error {
 			}
 			return l.Lag.Total(), nil
 		},
-		Simulator: sim.Status,
+		Simulator:   sim.Status,
+		RiderStates: riderStates.States,
+		Jobs: func(ctx context.Context) (any, error) {
+			list, err := jobStore.RecentJobs(ctx, time.Now().Add(-3*time.Minute), 150)
+			if err != nil {
+				return nil, err
+			}
+			views := make([]jobsapi.JobView, len(list))
+			for i, j := range list {
+				views[i] = jobsapi.View(j)
+			}
+			return map[string]any{"jobs": views}, nil
+		},
+		JobStats: func(ctx context.Context) (*demoapi.JobStats, error) {
+			st, err := jobStore.Stats(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &demoapi.JobStats{
+				CreatedLastMin: st.CreatedLastMin, Open: st.Open, AvgAssignSeconds: st.AvgAssignSeconds,
+				AcceptanceRate: st.AcceptanceRate, AvgPickupETAS: st.AvgPickupETAS, DeliveredLast10m: st.DeliveredLast10m,
+			}, nil
+		},
 		Health: []demoapi.HealthCheck{
+			{Name: "Jobs API", Role: "Public REST API, outbox publisher", Check: demoapi.HTTPCheck(jobsURL + "/healthz")},
+			{Name: "Dispatch", Role: "Matching, offers, trip tracking", Check: demoapi.HTTPCheck("http://127.0.0.1:9104/healthz")},
 			{Name: "Gateway", Role: "Rider Stream API (gRPC)", Check: demoapi.TCPCheck(gatewayAddr)},
 			{Name: "Location service", Role: "Kafka -> live rider index", Check: demoapi.HTTPCheck(locationMetrics)},
 			{Name: "Kafka", Role: "Event backbone", Check: func(ctx context.Context) error { return kc.Ping(ctx) }},
@@ -133,7 +172,7 @@ func mainErr() error {
 				return vk.Do(ctx, vk.B().Ping().Build()).Error()
 			}},
 			{Name: "Valhalla", Role: "Road travel times", Check: demoapi.HTTPCheck(valhallaURL + "/status")},
-			{Name: "PostgreSQL", Role: "Jobs, assignments (Phase 2)", Check: demoapi.TCPCheck(postgresAddr)},
+			{Name: "PostgreSQL", Role: "Jobs, offers, outbox (source of truth)", Check: func(ctx context.Context) error { return pool.Ping(ctx) }},
 			{Name: "Simulator", Role: "Sandbox rider fleet", Check: func(ctx context.Context) error {
 				_, err := sim.Status(ctx)
 				return err
@@ -146,7 +185,7 @@ func mainErr() error {
 	wsShutdown, closeStreams := context.WithCancel(context.Background())
 	defer closeStreams()
 
-	api := demoapi.New(wsShutdown, log, demoapi.Options{Version: version, Hub: hub, Simulator: sim})
+	api := demoapi.New(wsShutdown, log, demoapi.Options{Version: version, Hub: hub, Simulator: sim, Jobs: demoapi.NewJobsProxy(jobsURL)})
 	srv := &http.Server{
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

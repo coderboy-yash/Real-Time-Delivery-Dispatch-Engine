@@ -43,6 +43,17 @@ func (c *SimClient) SetRiders(ctx context.Context, count int, seed uint64) (*Sim
 	return c.do(req)
 }
 
+// SetJobsPerMinute sets the simulator's automatic job creation rate.
+func (c *SimClient) SetJobsPerMinute(ctx context.Context, perMinute int) (*SimStatus, error) {
+	body, _ := json.Marshal(map[string]any{"perMinute": perMinute})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/jobs-rate", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.do(req)
+}
+
 func (c *SimClient) do(req *http.Request) (*SimStatus, error) {
 	resp, err := c.http.Do(req)
 	if err != nil {

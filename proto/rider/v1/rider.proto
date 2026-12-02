@@ -8,8 +8,9 @@ import "google/protobuf/timestamp.proto";
 // RiderService is the long-lived connection between a rider's app and the
 // platform: one bidirectional gRPC stream per online rider.
 //
-//   rider  -> server : Hello (first message), GPS updates, answers to offers
-//   server -> rider  : order offers, the final result of each offer
+//   rider  -> server : Hello (first message), GPS updates, answers to offers,
+//                      trip progress (arrived, picked up, delivered)
+//   server -> rider  : job offers, the final result of each offer
 //
 // One stream instead of many small requests: the server can push an offer the
 // moment it decides, and a broken stream is itself a signal that the rider
@@ -23,6 +24,7 @@ message ConnectRequest {
     Hello hello = 1;
     LocationUpdate location = 2;
     OfferAnswer offer_answer = 3;
+    TripUpdate trip_update = 4;
   }
 }
 
@@ -48,11 +50,11 @@ message LocationUpdate {
   google.protobuf.Timestamp recorded_at = 4;
 }
 
-// The platform asks a rider to take an order. The rider must answer before
+// The platform asks a rider to take a job. The rider must answer before
 // expires_at, otherwise the offer goes to the next rider.
 message Offer {
   string offer_id = 1;
-  string order_id = 2;
+  string job_id = 2;
   geo.v1.LatLng pickup = 3;
   geo.v1.LatLng drop = 4;
   int32 pickup_eta_seconds = 5;
@@ -62,6 +64,20 @@ message Offer {
 message OfferAnswer {
   string offer_id = 1;
   bool accepted = 2;
+}
+
+// Progress on an assigned job, reported by the rider's app.
+message TripUpdate {
+  string job_id = 1;
+  Stage stage = 2;
+  google.protobuf.Timestamp at = 3;
+
+  enum Stage {
+    STAGE_UNSPECIFIED = 0;
+    STAGE_ARRIVED_AT_PICKUP = 1;
+    STAGE_PICKED_UP = 2;
+    STAGE_DELIVERED = 3;
+  }
 }
 
 // Accepting an offer is a request, not a guarantee: the order may have been

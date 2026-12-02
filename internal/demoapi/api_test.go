@@ -12,6 +12,10 @@ import (
 
 type fakeSim struct{ count int }
 
+func (f *fakeSim) SetJobsPerMinute(context.Context, int) (*SimStatus, error) {
+	return &SimStatus{}, nil
+}
+
 func (f *fakeSim) SetRiders(_ context.Context, count int, _ uint64) (*SimStatus, error) {
 	f.count = count
 	return &SimStatus{Target: count}, nil

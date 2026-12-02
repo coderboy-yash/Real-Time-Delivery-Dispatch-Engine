@@ -112,8 +112,10 @@ services:
             --create --if-not-exists --topic "$$1" --partitions "$$2" \
             --replication-factor 1 --config retention.ms="$$3"
         }
-        create rider-locations 12 3600000   # 1 hour
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic rider-locations | head -1
+        create rider-locations 12 3600000    # 1 hour: positions are stale in seconds
+        create job-events      12 604800000  # 7 days: job history for replay/debugging
+        create rider-events    12 86400000   # 1 day: offer answers, trip progress
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
     mem_limit: 256m
     restart: "no"
 

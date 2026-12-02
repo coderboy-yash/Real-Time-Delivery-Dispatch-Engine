@@ -7,7 +7,7 @@ import { Developers } from "./pages/Developers";
 import { SystemPage } from "./pages/SystemPage";
 
 const TITLES: Record<Page, { title: string; subtitle: string }> = {
-  live: { title: "Live operations", subtitle: "Every online rider in the service area, updated every second" },
+  live: { title: "Live operations", subtitle: "Riders, jobs and assignments across the city, live" },
   developers: { title: "Developers", subtitle: "Connect a rider app and a platform backend" },
   system: { title: "System", subtitle: "Health of every component and the guarantees the pipeline gives" },
 };
@@ -22,7 +22,7 @@ export function App() {
       <Sidebar page={page} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar title={t.title} subtitle={t.subtitle} status={live.status} lastHeartbeat={live.lastHeartbeat} />
-        {page === "live" && <LiveOps riders={live.riders} stats={live.stats} />}
+        {page === "live" && <LiveOps riders={live.riders} stats={live.stats} jobs={live.jobs} />}
         {page === "developers" && <Developers />}
         {page === "system" && <SystemPage stats={live.stats} />}
       </div>

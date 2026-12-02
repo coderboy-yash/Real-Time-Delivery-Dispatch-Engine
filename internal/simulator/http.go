@@ -15,6 +15,7 @@ const MaxRiders = 1_000
 //
 //	GET  /status            -> Status
 //	POST /riders {"count": 600, "seed": 42}   (max MaxRiders)
+//	POST /jobs-rate {"perMinute": 10}         (automatic jobs, max MaxJobsPerMinute)
 func (f *Fleet) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
@@ -34,6 +35,21 @@ func (f *Fleet) Handler() http.Handler {
 			return
 		}
 		f.SetTarget(req.Count, req.Seed)
+		writeJSON(w, f.Status())
+	})
+	mux.HandleFunc("POST /jobs-rate", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			PerMinute int `json:"perMinute"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.PerMinute < 0 || req.PerMinute > MaxJobsPerMinute {
+			http.Error(w, fmt.Sprintf("perMinute must be between 0 and %d", MaxJobsPerMinute), http.StatusBadRequest)
+			return
+		}
+		f.SetJobsPerMinute(req.PerMinute)
 		writeJSON(w, f.Status())
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

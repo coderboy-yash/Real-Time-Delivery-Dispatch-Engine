@@ -10,9 +10,11 @@ It tracks thousands of riders streaming GPS, matches orders to riders by real
 road travel time, and is built to keep working when parts of it fail: no lost
 orders and no rider assigned twice, even when servers crash.
 
-> **Status:** Phase 1 (live rider locations) — thousands of simulated riders
-> stream GPS through gRPC → Kafka → Valkey and appear live on the map.
-> Next: Phase 2, orders and offers.
+> **Status:** Phase 2 — the full assignment flow works end to end: create a
+> job (pickup → drop), the engine offers it to the fastest rider by road
+> time, the rider accepts or declines, drives to the pickup and on to the
+> drop. Next: Phase 3, the city split across several dispatch instances
+> with failover.
 
 ## Run it locally
 
@@ -28,7 +30,15 @@ make web-install      # UI dependencies
 make dev              # gateway, location, simulator, demo API, UI -> http://localhost:5173
 ```
 
-Pick a fleet size (100 – 1,000 riders, in steps) in the console's sandbox fleet panel.
+In the console (Live operations):
+
+1. Pick a fleet size in **Sandbox fleet** (100 – 1,000 riders).
+2. Click **+ New job**, click the map for the **pickup**, click again for the
+   **drop**, press **Dispatch** — and watch a rider get offered the job,
+   accept, drive to the pickup and on to the drop, with a step-by-step
+   timeline.
+3. Or turn on **Auto-create jobs** (5 – 30 per minute) to see the whole city
+   working.
 
 Other useful commands: `make check-valhalla` (a real route and travel-time
 matrix in Bengaluru), `make test` (all tests, including end-to-end tests that
@@ -41,6 +51,24 @@ riders).
 
 See [docs/decisions/0001-architecture.md](docs/decisions/0001-architecture.md).
 Every major design choice has a short note in [docs/decisions/](docs/decisions/).
+
+### Phase 2: assigning jobs
+
+```
+platform backend --POST /v1/jobs--> jobs service --outbox--> Kafka job-events --> dispatch
+dispatch: nearby available riders -> road ETA (Valhalla matrix) -> lease + offer --Valkey inbox--> gateway --> rider app
+rider app --accept / decline / trip progress--> gateway --> Kafka rider-events --> dispatch --> PostgreSQL
+```
+
+- A rider can never get two active jobs: a **partial unique index** in
+  PostgreSQL refuses it, even if the code had a bug.
+- Every status change is a **conditional update** (`WHERE status = expected`),
+  so concurrent actors can't overwrite each other; tested with 10 dispatchers
+  racing for one job.
+- **Transactional outbox** (a job and its event are saved together),
+  **idempotent consumers** (event IDs recorded in the same transaction),
+  **Idempotency-Key** on the API, offers that **expire** and move on.
+- Details: [0006](docs/decisions/0006-job-assignment.md).
 
 ### Phase 1: rider locations
 

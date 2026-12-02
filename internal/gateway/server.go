@@ -29,6 +29,8 @@ import (
 // Publisher sends location events onward (to Kafka in production).
 type Publisher interface {
 	PublishLocation(ctx context.Context, ev *eventsv1.RiderLocationReported) error
+	// PublishRiderEvent sends an offer answer or trip progress, keyed by rider.
+	PublishRiderEvent(ctx context.Context, riderID string, ev *eventsv1.RiderEvent) error
 }
 
 // Options tunes the server. Zero values get sensible defaults.
@@ -74,6 +76,7 @@ type Server struct {
 	pub      Publisher
 	opts     Options
 	shutdown context.Context // cancelled when the service is stopping
+	inboxes  *Inboxes        // offers and results waiting for connected riders
 	m        *serverMetrics
 }
 
@@ -81,8 +84,12 @@ type Server struct {
 // cancelled, so riders reconnect (to another instance) instead of hanging.
 func New(shutdown context.Context, log *slog.Logger, pub Publisher, reg prometheus.Registerer, opts Options) *Server {
 	opts.defaults()
-	return &Server{log: log, pub: pub, opts: opts, shutdown: shutdown, m: newServerMetrics(reg)}
+	return &Server{log: log, pub: pub, opts: opts, shutdown: shutdown, inboxes: NewInboxes(), m: newServerMetrics(reg)}
 }
+
+// Inboxes returns the registry used to deliver messages to this instance's
+// connected riders.
+func (s *Server) Inboxes() *Inboxes { return s.inboxes }
 
 // Rejection reasons, used in logs and the rejected_total metric.
 const (
@@ -104,6 +111,8 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 	log := s.log.With("rider_id", riderID)
 	s.m.connected.Inc()
 	defer s.m.connected.Dec()
+	inbox := s.inboxes.Register(riderID)
+	defer s.inboxes.Unregister(riderID, inbox)
 	log.Debug("rider connected")
 
 	// Recv blocks, so it runs in its own goroutine; the loop below can then
@@ -140,6 +149,13 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 			return err
 		case msg := <-msgs:
 			s.handle(ctx, log, riderID, limiter, msg)
+		case out := <-inbox:
+			// Only this loop sends on the stream: gRPC streams are not safe
+			// for concurrent Send.
+			if err := stream.Send(out); err != nil {
+				return err
+			}
+			s.m.delivered.Inc()
 		}
 	}
 }
@@ -193,11 +209,46 @@ func (s *Server) handle(ctx context.Context, log *slog.Logger, riderID string, l
 		s.m.accepted.Inc()
 
 	case *riderv1.ConnectRequest_OfferAnswer:
-		// Offers arrive in Phase 2.
-		log.Debug("offer answer ignored: offers not implemented yet")
+		a := p.OfferAnswer
+		if a.GetOfferId() == "" {
+			s.m.rejected.WithLabelValues(reasonBadMessage).Inc()
+			return
+		}
+		s.publishRiderEvent(ctx, log, riderID, &eventsv1.RiderEvent{Event: &eventsv1.RiderEvent_OfferAnswered{
+			OfferAnswered: &eventsv1.RiderOfferAnswered{
+				EventId:    uuid.Must(uuid.NewV7()).String(),
+				RiderId:    riderID,
+				OfferId:    a.GetOfferId(),
+				Accepted:   a.GetAccepted(),
+				AnsweredAt: timestamppb.New(s.opts.Now()),
+			},
+		}})
+
+	case *riderv1.ConnectRequest_TripUpdate:
+		u := p.TripUpdate
+		if u.GetJobId() == "" || u.GetStage() == riderv1.TripUpdate_STAGE_UNSPECIFIED {
+			s.m.rejected.WithLabelValues(reasonBadMessage).Inc()
+			return
+		}
+		s.publishRiderEvent(ctx, log, riderID, &eventsv1.RiderEvent{Event: &eventsv1.RiderEvent_TripProgressed{
+			TripProgressed: &eventsv1.RiderTripProgressed{
+				EventId: uuid.Must(uuid.NewV7()).String(),
+				RiderId: riderID,
+				JobId:   u.GetJobId(),
+				Stage:   u.GetStage(),
+				At:      timestamppb.New(s.opts.Now()),
+			},
+		}})
 
 	default:
 		s.m.rejected.WithLabelValues(reasonBadMessage).Inc()
+	}
+}
+
+func (s *Server) publishRiderEvent(ctx context.Context, log *slog.Logger, riderID string, ev *eventsv1.RiderEvent) {
+	if err := s.pub.PublishRiderEvent(ctx, riderID, ev); err != nil {
+		s.m.publishErrors.Inc()
+		log.Warn("publish rider event failed", "error", err)
 	}
 }
 
@@ -247,6 +298,7 @@ func isStreamClosed(err error) bool {
 }
 
 type serverMetrics struct {
+	delivered     prometheus.Counter
 	connected     prometheus.Gauge
 	accepted      prometheus.Counter
 	rejected      *prometheus.CounterVec
@@ -255,6 +307,9 @@ type serverMetrics struct {
 
 func newServerMetrics(reg prometheus.Registerer) *serverMetrics {
 	m := &serverMetrics{
+		delivered: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "gateway_messages_delivered_total", Help: "Offers and results sent to riders.",
+		}),
 		connected: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "gateway_riders_connected", Help: "Riders with an open stream.",
 		}),
@@ -268,6 +323,6 @@ func newServerMetrics(reg prometheus.Registerer) *serverMetrics {
 			Name: "gateway_publish_errors_total", Help: "Location updates that failed to publish.",
 		}),
 	}
-	reg.MustRegister(m.connected, m.accepted, m.rejected, m.publishErrors)
+	reg.MustRegister(m.delivered, m.connected, m.accepted, m.rejected, m.publishErrors)
 	return m
 }

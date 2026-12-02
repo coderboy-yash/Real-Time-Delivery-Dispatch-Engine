@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Hello, RidersSnapshot, ServerMessage, Stats } from "./messages";
+import type { Hello, Job, RidersSnapshot, ServerMessage, Stats } from "./messages";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -9,6 +9,7 @@ export type DemoSocketState = {
   lastHeartbeat: Date | null;
   riders: RidersSnapshot | null;
   stats: Stats | null;
+  jobs: Job[];
 };
 
 const MIN_RETRY_MS = 500;
@@ -28,6 +29,7 @@ export function useDemoSocket(): DemoSocketState {
     lastHeartbeat: null,
     riders: null,
     stats: null,
+    jobs: [],
   });
 
   useEffect(() => {
@@ -60,6 +62,9 @@ export function useDemoSocket(): DemoSocketState {
             break;
           case "stats":
             setState((s) => ({ ...s, stats: msg.data }));
+            break;
+          case "jobs":
+            setState((s) => ({ ...s, jobs: msg.data.jobs }));
             break;
         }
       };

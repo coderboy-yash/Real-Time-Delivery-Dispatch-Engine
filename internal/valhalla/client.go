@@ -36,7 +36,8 @@ func New(baseURL string, timeout time.Duration) *Client {
 
 // Route is a road route.
 type Route struct {
-	Points    []geo.LatLng // the road shape, start to end
+	Shape     string       // the road shape as Valhalla's encoded polyline (precision 6)
+	Points    []geo.LatLng // the same shape, decoded, start to end
 	LengthKm  float64
 	DurationS float64 // Valhalla's estimated travel time
 }
@@ -79,7 +80,51 @@ func (c *Client) Route(ctx context.Context, from, to geo.LatLng, costing string)
 	if len(points) < 2 {
 		return Route{}, fmt.Errorf("valhalla: route has %d points", len(points))
 	}
-	return Route{Points: points, LengthKm: resp.Trip.Summary.Length, DurationS: resp.Trip.Summary.Time}, nil
+	shape := ""
+	if len(resp.Trip.Legs) == 1 {
+		shape = resp.Trip.Legs[0].Shape
+	}
+	return Route{Shape: shape, Points: points, LengthKm: resp.Trip.Summary.Length, DurationS: resp.Trip.Summary.Time}, nil
+}
+
+// Unreachable marks a matrix cell with no road route.
+const Unreachable = -1
+
+// Matrix returns road travel times in seconds from every source to every
+// target: result[i][j] = sources[i] -> targets[j], or Unreachable. One call
+// answers "how long would each of these riders take to reach the pickup?".
+func (c *Client) Matrix(ctx context.Context, sources, targets []geo.LatLng, costing string) ([][]float64, error) {
+	toLocs := func(ps []geo.LatLng) []location {
+		out := make([]location, len(ps))
+		for i, p := range ps {
+			out[i] = location{p.Lat, p.Lng}
+		}
+		return out
+	}
+	req := map[string]any{"sources": toLocs(sources), "targets": toLocs(targets), "costing": costing}
+	var resp struct {
+		Cells [][]struct {
+			Time *float64 `json:"time"`
+		} `json:"sources_to_targets"`
+	}
+	if err := c.post(ctx, "/sources_to_targets", req, &resp); err != nil {
+		return nil, err
+	}
+	if len(resp.Cells) != len(sources) {
+		return nil, fmt.Errorf("valhalla: matrix has %d rows, want %d", len(resp.Cells), len(sources))
+	}
+	out := make([][]float64, len(sources))
+	for i, row := range resp.Cells {
+		out[i] = make([]float64, len(row))
+		for j, cell := range row {
+			if cell.Time == nil {
+				out[i][j] = Unreachable
+			} else {
+				out[i][j] = *cell.Time
+			}
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) post(ctx context.Context, path string, body, out any) error {

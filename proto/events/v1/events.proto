@@ -4,6 +4,7 @@ package events.v1;
 
 import "geo/v1/geo.proto";
 import "google/protobuf/timestamp.proto";
+import "rider/v1/rider.proto";
 
 // Payloads of Kafka messages. Every event carries:
 //   - an event_id, so consumers can detect duplicates (Kafka delivers at
@@ -25,12 +26,54 @@ message RiderLocationReported {
   google.protobuf.Timestamp received_at = 8;
 }
 
-// Topic: order-events
-message OrderCreated {
+// Topic: job-events — key = region_id of the pickup, so all of one zone's
+// jobs reach the same dispatch instance, in order.
+message JobCreated {
   string event_id = 1;
-  string order_id = 2;
+  string job_id = 2;
   string region_id = 3;
   geo.v1.LatLng pickup = 4;
   geo.v1.LatLng drop = 5;
   google.protobuf.Timestamp created_at = 6;
+}
+
+message JobCancelled {
+  string event_id = 1;
+  string job_id = 2;
+  string region_id = 3;
+  google.protobuf.Timestamp cancelled_at = 4;
+}
+
+// Envelope for job-events: one topic, several event types.
+message JobEvent {
+  oneof event {
+    JobCreated created = 1;
+    JobCancelled cancelled = 2;
+  }
+}
+
+// Topic: rider-events — key = rider_id (one rider's answers and progress
+// stay in order).
+message RiderOfferAnswered {
+  string event_id = 1;
+  string rider_id = 2;
+  string offer_id = 3;
+  bool accepted = 4;
+  google.protobuf.Timestamp answered_at = 5;
+}
+
+message RiderTripProgressed {
+  string event_id = 1;
+  string rider_id = 2;
+  string job_id = 3;
+  rider.v1.TripUpdate.Stage stage = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+// Envelope for rider-events.
+message RiderEvent {
+  oneof event {
+    RiderOfferAnswered offer_answered = 1;
+    RiderTripProgressed trip_progressed = 2;
+  }
 }

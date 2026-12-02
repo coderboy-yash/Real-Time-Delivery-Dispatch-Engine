@@ -23,6 +23,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type TripUpdate_Stage int32
+
+const (
+	TripUpdate_STAGE_UNSPECIFIED       TripUpdate_Stage = 0
+	TripUpdate_STAGE_ARRIVED_AT_PICKUP TripUpdate_Stage = 1
+	TripUpdate_STAGE_PICKED_UP         TripUpdate_Stage = 2
+	TripUpdate_STAGE_DELIVERED         TripUpdate_Stage = 3
+)
+
+// Enum value maps for TripUpdate_Stage.
+var (
+	TripUpdate_Stage_name = map[int32]string{
+		0: "STAGE_UNSPECIFIED",
+		1: "STAGE_ARRIVED_AT_PICKUP",
+		2: "STAGE_PICKED_UP",
+		3: "STAGE_DELIVERED",
+	}
+	TripUpdate_Stage_value = map[string]int32{
+		"STAGE_UNSPECIFIED":       0,
+		"STAGE_ARRIVED_AT_PICKUP": 1,
+		"STAGE_PICKED_UP":         2,
+		"STAGE_DELIVERED":         3,
+	}
+)
+
+func (x TripUpdate_Stage) Enum() *TripUpdate_Stage {
+	p := new(TripUpdate_Stage)
+	*p = x
+	return p
+}
+
+func (x TripUpdate_Stage) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TripUpdate_Stage) Descriptor() protoreflect.EnumDescriptor {
+	return file_rider_v1_rider_proto_enumTypes[0].Descriptor()
+}
+
+func (TripUpdate_Stage) Type() protoreflect.EnumType {
+	return &file_rider_v1_rider_proto_enumTypes[0]
+}
+
+func (x TripUpdate_Stage) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TripUpdate_Stage.Descriptor instead.
+func (TripUpdate_Stage) EnumDescriptor() ([]byte, []int) {
+	return file_rider_v1_rider_proto_rawDescGZIP(), []int{6, 0}
+}
+
 type OfferResult_Outcome int32
 
 const (
@@ -59,11 +111,11 @@ func (x OfferResult_Outcome) String() string {
 }
 
 func (OfferResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_rider_v1_rider_proto_enumTypes[0].Descriptor()
+	return file_rider_v1_rider_proto_enumTypes[1].Descriptor()
 }
 
 func (OfferResult_Outcome) Type() protoreflect.EnumType {
-	return &file_rider_v1_rider_proto_enumTypes[0]
+	return &file_rider_v1_rider_proto_enumTypes[1]
 }
 
 func (x OfferResult_Outcome) Number() protoreflect.EnumNumber {
@@ -72,7 +124,7 @@ func (x OfferResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use OfferResult_Outcome.Descriptor instead.
 func (OfferResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_rider_v1_rider_proto_rawDescGZIP(), []int{6, 0}
+	return file_rider_v1_rider_proto_rawDescGZIP(), []int{7, 0}
 }
 
 type ConnectRequest struct {
@@ -82,6 +134,7 @@ type ConnectRequest struct {
 	//	*ConnectRequest_Hello
 	//	*ConnectRequest_Location
 	//	*ConnectRequest_OfferAnswer
+	//	*ConnectRequest_TripUpdate
 	Payload       isConnectRequest_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -151,6 +204,15 @@ func (x *ConnectRequest) GetOfferAnswer() *OfferAnswer {
 	return nil
 }
 
+func (x *ConnectRequest) GetTripUpdate() *TripUpdate {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectRequest_TripUpdate); ok {
+			return x.TripUpdate
+		}
+	}
+	return nil
+}
+
 type isConnectRequest_Payload interface {
 	isConnectRequest_Payload()
 }
@@ -167,11 +229,17 @@ type ConnectRequest_OfferAnswer struct {
 	OfferAnswer *OfferAnswer `protobuf:"bytes,3,opt,name=offer_answer,json=offerAnswer,proto3,oneof"`
 }
 
+type ConnectRequest_TripUpdate struct {
+	TripUpdate *TripUpdate `protobuf:"bytes,4,opt,name=trip_update,json=tripUpdate,proto3,oneof"`
+}
+
 func (*ConnectRequest_Hello) isConnectRequest_Payload() {}
 
 func (*ConnectRequest_Location) isConnectRequest_Payload() {}
 
 func (*ConnectRequest_OfferAnswer) isConnectRequest_Payload() {}
+
+func (*ConnectRequest_TripUpdate) isConnectRequest_Payload() {}
 
 type ConnectResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -371,12 +439,12 @@ func (x *LocationUpdate) GetRecordedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// The platform asks a rider to take an order. The rider must answer before
+// The platform asks a rider to take a job. The rider must answer before
 // expires_at, otherwise the offer goes to the next rider.
 type Offer struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	OfferId          string                 `protobuf:"bytes,1,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
-	OrderId          string                 `protobuf:"bytes,2,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
+	JobId            string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	Pickup           *v1.LatLng             `protobuf:"bytes,3,opt,name=pickup,proto3" json:"pickup,omitempty"`
 	Drop             *v1.LatLng             `protobuf:"bytes,4,opt,name=drop,proto3" json:"drop,omitempty"`
 	PickupEtaSeconds int32                  `protobuf:"varint,5,opt,name=pickup_eta_seconds,json=pickupEtaSeconds,proto3" json:"pickup_eta_seconds,omitempty"`
@@ -422,9 +490,9 @@ func (x *Offer) GetOfferId() string {
 	return ""
 }
 
-func (x *Offer) GetOrderId() string {
+func (x *Offer) GetJobId() string {
 	if x != nil {
-		return x.OrderId
+		return x.JobId
 	}
 	return ""
 }
@@ -509,6 +577,67 @@ func (x *OfferAnswer) GetAccepted() bool {
 	return false
 }
 
+// Progress on an assigned job, reported by the rider's app.
+type TripUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Stage         TripUpdate_Stage       `protobuf:"varint,2,opt,name=stage,proto3,enum=rider.v1.TripUpdate_Stage" json:"stage,omitempty"`
+	At            *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=at,proto3" json:"at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TripUpdate) Reset() {
+	*x = TripUpdate{}
+	mi := &file_rider_v1_rider_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TripUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TripUpdate) ProtoMessage() {}
+
+func (x *TripUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_rider_v1_rider_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TripUpdate.ProtoReflect.Descriptor instead.
+func (*TripUpdate) Descriptor() ([]byte, []int) {
+	return file_rider_v1_rider_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *TripUpdate) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *TripUpdate) GetStage() TripUpdate_Stage {
+	if x != nil {
+		return x.Stage
+	}
+	return TripUpdate_STAGE_UNSPECIFIED
+}
+
+func (x *TripUpdate) GetAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.At
+	}
+	return nil
+}
+
 // Accepting an offer is a request, not a guarantee: the order may have been
 // cancelled or the offer may have expired in the meantime.
 type OfferResult struct {
@@ -521,7 +650,7 @@ type OfferResult struct {
 
 func (x *OfferResult) Reset() {
 	*x = OfferResult{}
-	mi := &file_rider_v1_rider_proto_msgTypes[6]
+	mi := &file_rider_v1_rider_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +662,7 @@ func (x *OfferResult) String() string {
 func (*OfferResult) ProtoMessage() {}
 
 func (x *OfferResult) ProtoReflect() protoreflect.Message {
-	mi := &file_rider_v1_rider_proto_msgTypes[6]
+	mi := &file_rider_v1_rider_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +675,7 @@ func (x *OfferResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OfferResult.ProtoReflect.Descriptor instead.
 func (*OfferResult) Descriptor() ([]byte, []int) {
-	return file_rider_v1_rider_proto_rawDescGZIP(), []int{6}
+	return file_rider_v1_rider_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OfferResult) GetOfferId() string {
@@ -567,11 +696,13 @@ var File_rider_v1_rider_proto protoreflect.FileDescriptor
 
 const file_rider_v1_rider_proto_rawDesc = "" +
 	"\n" +
-	"\x14rider/v1/rider.proto\x12\brider.v1\x1a\x10geo/v1/geo.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb8\x01\n" +
+	"\x14rider/v1/rider.proto\x12\brider.v1\x1a\x10geo/v1/geo.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf1\x01\n" +
 	"\x0eConnectRequest\x12'\n" +
 	"\x05hello\x18\x01 \x01(\v2\x0f.rider.v1.HelloH\x00R\x05hello\x126\n" +
 	"\blocation\x18\x02 \x01(\v2\x18.rider.v1.LocationUpdateH\x00R\blocation\x12:\n" +
-	"\foffer_answer\x18\x03 \x01(\v2\x15.rider.v1.OfferAnswerH\x00R\vofferAnswerB\t\n" +
+	"\foffer_answer\x18\x03 \x01(\v2\x15.rider.v1.OfferAnswerH\x00R\vofferAnswer\x127\n" +
+	"\vtrip_update\x18\x04 \x01(\v2\x14.rider.v1.TripUpdateH\x00R\n" +
+	"tripUpdateB\t\n" +
 	"\apayload\"\x81\x01\n" +
 	"\x0fConnectResponse\x12'\n" +
 	"\x05offer\x18\x01 \x01(\v2\x0f.rider.v1.OfferH\x00R\x05offer\x12:\n" +
@@ -584,10 +715,10 @@ const file_rider_v1_rider_proto_rawDesc = "" +
 	"\x0fheading_degrees\x18\x02 \x01(\x02R\x0eheadingDegrees\x12\x1b\n" +
 	"\tspeed_mps\x18\x03 \x01(\x02R\bspeedMps\x12;\n" +
 	"\vrecorded_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"recordedAt\"\xf2\x01\n" +
+	"recordedAt\"\xee\x01\n" +
 	"\x05Offer\x12\x19\n" +
-	"\boffer_id\x18\x01 \x01(\tR\aofferId\x12\x19\n" +
-	"\border_id\x18\x02 \x01(\tR\aorderId\x12&\n" +
+	"\boffer_id\x18\x01 \x01(\tR\aofferId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12&\n" +
 	"\x06pickup\x18\x03 \x01(\v2\x0e.geo.v1.LatLngR\x06pickup\x12\"\n" +
 	"\x04drop\x18\x04 \x01(\v2\x0e.geo.v1.LatLngR\x04drop\x12,\n" +
 	"\x12pickup_eta_seconds\x18\x05 \x01(\x05R\x10pickupEtaSeconds\x129\n" +
@@ -595,7 +726,17 @@ const file_rider_v1_rider_proto_rawDesc = "" +
 	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"D\n" +
 	"\vOfferAnswer\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\tR\aofferId\x12\x1a\n" +
-	"\baccepted\x18\x02 \x01(\bR\baccepted\"\xc7\x01\n" +
+	"\baccepted\x18\x02 \x01(\bR\baccepted\"\xe8\x01\n" +
+	"\n" +
+	"TripUpdate\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x120\n" +
+	"\x05stage\x18\x02 \x01(\x0e2\x1a.rider.v1.TripUpdate.StageR\x05stage\x12*\n" +
+	"\x02at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"e\n" +
+	"\x05Stage\x12\x15\n" +
+	"\x11STAGE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17STAGE_ARRIVED_AT_PICKUP\x10\x01\x12\x13\n" +
+	"\x0fSTAGE_PICKED_UP\x10\x02\x12\x13\n" +
+	"\x0fSTAGE_DELIVERED\x10\x03\"\xc7\x01\n" +
 	"\vOfferResult\x12\x19\n" +
 	"\boffer_id\x18\x01 \x01(\tR\aofferId\x127\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1d.rider.v1.OfferResult.OutcomeR\aoutcome\"d\n" +
@@ -621,39 +762,44 @@ func file_rider_v1_rider_proto_rawDescGZIP() []byte {
 	return file_rider_v1_rider_proto_rawDescData
 }
 
-var file_rider_v1_rider_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_rider_v1_rider_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_rider_v1_rider_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_rider_v1_rider_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_rider_v1_rider_proto_goTypes = []any{
-	(OfferResult_Outcome)(0),      // 0: rider.v1.OfferResult.Outcome
-	(*ConnectRequest)(nil),        // 1: rider.v1.ConnectRequest
-	(*ConnectResponse)(nil),       // 2: rider.v1.ConnectResponse
-	(*Hello)(nil),                 // 3: rider.v1.Hello
-	(*LocationUpdate)(nil),        // 4: rider.v1.LocationUpdate
-	(*Offer)(nil),                 // 5: rider.v1.Offer
-	(*OfferAnswer)(nil),           // 6: rider.v1.OfferAnswer
-	(*OfferResult)(nil),           // 7: rider.v1.OfferResult
-	(*v1.LatLng)(nil),             // 8: geo.v1.LatLng
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(TripUpdate_Stage)(0),         // 0: rider.v1.TripUpdate.Stage
+	(OfferResult_Outcome)(0),      // 1: rider.v1.OfferResult.Outcome
+	(*ConnectRequest)(nil),        // 2: rider.v1.ConnectRequest
+	(*ConnectResponse)(nil),       // 3: rider.v1.ConnectResponse
+	(*Hello)(nil),                 // 4: rider.v1.Hello
+	(*LocationUpdate)(nil),        // 5: rider.v1.LocationUpdate
+	(*Offer)(nil),                 // 6: rider.v1.Offer
+	(*OfferAnswer)(nil),           // 7: rider.v1.OfferAnswer
+	(*TripUpdate)(nil),            // 8: rider.v1.TripUpdate
+	(*OfferResult)(nil),           // 9: rider.v1.OfferResult
+	(*v1.LatLng)(nil),             // 10: geo.v1.LatLng
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_rider_v1_rider_proto_depIdxs = []int32{
-	3,  // 0: rider.v1.ConnectRequest.hello:type_name -> rider.v1.Hello
-	4,  // 1: rider.v1.ConnectRequest.location:type_name -> rider.v1.LocationUpdate
-	6,  // 2: rider.v1.ConnectRequest.offer_answer:type_name -> rider.v1.OfferAnswer
-	5,  // 3: rider.v1.ConnectResponse.offer:type_name -> rider.v1.Offer
-	7,  // 4: rider.v1.ConnectResponse.offer_result:type_name -> rider.v1.OfferResult
-	8,  // 5: rider.v1.LocationUpdate.position:type_name -> geo.v1.LatLng
-	9,  // 6: rider.v1.LocationUpdate.recorded_at:type_name -> google.protobuf.Timestamp
-	8,  // 7: rider.v1.Offer.pickup:type_name -> geo.v1.LatLng
-	8,  // 8: rider.v1.Offer.drop:type_name -> geo.v1.LatLng
-	9,  // 9: rider.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 10: rider.v1.OfferResult.outcome:type_name -> rider.v1.OfferResult.Outcome
-	1,  // 11: rider.v1.RiderService.Connect:input_type -> rider.v1.ConnectRequest
-	2,  // 12: rider.v1.RiderService.Connect:output_type -> rider.v1.ConnectResponse
-	12, // [12:13] is the sub-list for method output_type
-	11, // [11:12] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	4,  // 0: rider.v1.ConnectRequest.hello:type_name -> rider.v1.Hello
+	5,  // 1: rider.v1.ConnectRequest.location:type_name -> rider.v1.LocationUpdate
+	7,  // 2: rider.v1.ConnectRequest.offer_answer:type_name -> rider.v1.OfferAnswer
+	8,  // 3: rider.v1.ConnectRequest.trip_update:type_name -> rider.v1.TripUpdate
+	6,  // 4: rider.v1.ConnectResponse.offer:type_name -> rider.v1.Offer
+	9,  // 5: rider.v1.ConnectResponse.offer_result:type_name -> rider.v1.OfferResult
+	10, // 6: rider.v1.LocationUpdate.position:type_name -> geo.v1.LatLng
+	11, // 7: rider.v1.LocationUpdate.recorded_at:type_name -> google.protobuf.Timestamp
+	10, // 8: rider.v1.Offer.pickup:type_name -> geo.v1.LatLng
+	10, // 9: rider.v1.Offer.drop:type_name -> geo.v1.LatLng
+	11, // 10: rider.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 11: rider.v1.TripUpdate.stage:type_name -> rider.v1.TripUpdate.Stage
+	11, // 12: rider.v1.TripUpdate.at:type_name -> google.protobuf.Timestamp
+	1,  // 13: rider.v1.OfferResult.outcome:type_name -> rider.v1.OfferResult.Outcome
+	2,  // 14: rider.v1.RiderService.Connect:input_type -> rider.v1.ConnectRequest
+	3,  // 15: rider.v1.RiderService.Connect:output_type -> rider.v1.ConnectResponse
+	15, // [15:16] is the sub-list for method output_type
+	14, // [14:15] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_rider_v1_rider_proto_init() }
@@ -665,6 +811,7 @@ func file_rider_v1_rider_proto_init() {
 		(*ConnectRequest_Hello)(nil),
 		(*ConnectRequest_Location)(nil),
 		(*ConnectRequest_OfferAnswer)(nil),
+		(*ConnectRequest_TripUpdate)(nil),
 	}
 	file_rider_v1_rider_proto_msgTypes[1].OneofWrappers = []any{
 		(*ConnectResponse_Offer)(nil),
@@ -675,8 +822,8 @@ func file_rider_v1_rider_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rider_v1_rider_proto_rawDesc), len(file_rider_v1_rider_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   7,
+			NumEnums:      2,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

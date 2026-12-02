@@ -8,6 +8,7 @@ package eventsv1
 
 import (
 	v1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/geo/v1"
+	v11 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/rider/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -126,11 +127,12 @@ func (x *RiderLocationReported) GetReceivedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// Topic: order-events
-type OrderCreated struct {
+// Topic: job-events — key = region_id of the pickup, so all of one zone's
+// jobs reach the same dispatch instance, in order.
+type JobCreated struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
-	OrderId       string                 `protobuf:"bytes,2,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
+	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	RegionId      string                 `protobuf:"bytes,3,opt,name=region_id,json=regionId,proto3" json:"region_id,omitempty"`
 	Pickup        *v1.LatLng             `protobuf:"bytes,4,opt,name=pickup,proto3" json:"pickup,omitempty"`
 	Drop          *v1.LatLng             `protobuf:"bytes,5,opt,name=drop,proto3" json:"drop,omitempty"`
@@ -139,20 +141,20 @@ type OrderCreated struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *OrderCreated) Reset() {
-	*x = OrderCreated{}
+func (x *JobCreated) Reset() {
+	*x = JobCreated{}
 	mi := &file_events_v1_events_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *OrderCreated) String() string {
+func (x *JobCreated) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*OrderCreated) ProtoMessage() {}
+func (*JobCreated) ProtoMessage() {}
 
-func (x *OrderCreated) ProtoReflect() protoreflect.Message {
+func (x *JobCreated) ProtoReflect() protoreflect.Message {
 	mi := &file_events_v1_events_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -164,58 +166,446 @@ func (x *OrderCreated) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use OrderCreated.ProtoReflect.Descriptor instead.
-func (*OrderCreated) Descriptor() ([]byte, []int) {
+// Deprecated: Use JobCreated.ProtoReflect.Descriptor instead.
+func (*JobCreated) Descriptor() ([]byte, []int) {
 	return file_events_v1_events_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *OrderCreated) GetEventId() string {
+func (x *JobCreated) GetEventId() string {
 	if x != nil {
 		return x.EventId
 	}
 	return ""
 }
 
-func (x *OrderCreated) GetOrderId() string {
+func (x *JobCreated) GetJobId() string {
 	if x != nil {
-		return x.OrderId
+		return x.JobId
 	}
 	return ""
 }
 
-func (x *OrderCreated) GetRegionId() string {
+func (x *JobCreated) GetRegionId() string {
 	if x != nil {
 		return x.RegionId
 	}
 	return ""
 }
 
-func (x *OrderCreated) GetPickup() *v1.LatLng {
+func (x *JobCreated) GetPickup() *v1.LatLng {
 	if x != nil {
 		return x.Pickup
 	}
 	return nil
 }
 
-func (x *OrderCreated) GetDrop() *v1.LatLng {
+func (x *JobCreated) GetDrop() *v1.LatLng {
 	if x != nil {
 		return x.Drop
 	}
 	return nil
 }
 
-func (x *OrderCreated) GetCreatedAt() *timestamppb.Timestamp {
+func (x *JobCreated) GetCreatedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.CreatedAt
 	}
 	return nil
 }
 
+type JobCancelled struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	RegionId      string                 `protobuf:"bytes,3,opt,name=region_id,json=regionId,proto3" json:"region_id,omitempty"`
+	CancelledAt   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=cancelled_at,json=cancelledAt,proto3" json:"cancelled_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobCancelled) Reset() {
+	*x = JobCancelled{}
+	mi := &file_events_v1_events_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobCancelled) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobCancelled) ProtoMessage() {}
+
+func (x *JobCancelled) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobCancelled.ProtoReflect.Descriptor instead.
+func (*JobCancelled) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *JobCancelled) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *JobCancelled) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *JobCancelled) GetRegionId() string {
+	if x != nil {
+		return x.RegionId
+	}
+	return ""
+}
+
+func (x *JobCancelled) GetCancelledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CancelledAt
+	}
+	return nil
+}
+
+// Envelope for job-events: one topic, several event types.
+type JobEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*JobEvent_Created
+	//	*JobEvent_Cancelled
+	Event         isJobEvent_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobEvent) Reset() {
+	*x = JobEvent{}
+	mi := &file_events_v1_events_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobEvent) ProtoMessage() {}
+
+func (x *JobEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobEvent.ProtoReflect.Descriptor instead.
+func (*JobEvent) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *JobEvent) GetEvent() isJobEvent_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *JobEvent) GetCreated() *JobCreated {
+	if x != nil {
+		if x, ok := x.Event.(*JobEvent_Created); ok {
+			return x.Created
+		}
+	}
+	return nil
+}
+
+func (x *JobEvent) GetCancelled() *JobCancelled {
+	if x != nil {
+		if x, ok := x.Event.(*JobEvent_Cancelled); ok {
+			return x.Cancelled
+		}
+	}
+	return nil
+}
+
+type isJobEvent_Event interface {
+	isJobEvent_Event()
+}
+
+type JobEvent_Created struct {
+	Created *JobCreated `protobuf:"bytes,1,opt,name=created,proto3,oneof"`
+}
+
+type JobEvent_Cancelled struct {
+	Cancelled *JobCancelled `protobuf:"bytes,2,opt,name=cancelled,proto3,oneof"`
+}
+
+func (*JobEvent_Created) isJobEvent_Event() {}
+
+func (*JobEvent_Cancelled) isJobEvent_Event() {}
+
+// Topic: rider-events — key = rider_id (one rider's answers and progress
+// stay in order).
+type RiderOfferAnswered struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	RiderId       string                 `protobuf:"bytes,2,opt,name=rider_id,json=riderId,proto3" json:"rider_id,omitempty"`
+	OfferId       string                 `protobuf:"bytes,3,opt,name=offer_id,json=offerId,proto3" json:"offer_id,omitempty"`
+	Accepted      bool                   `protobuf:"varint,4,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	AnsweredAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=answered_at,json=answeredAt,proto3" json:"answered_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RiderOfferAnswered) Reset() {
+	*x = RiderOfferAnswered{}
+	mi := &file_events_v1_events_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RiderOfferAnswered) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RiderOfferAnswered) ProtoMessage() {}
+
+func (x *RiderOfferAnswered) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RiderOfferAnswered.ProtoReflect.Descriptor instead.
+func (*RiderOfferAnswered) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RiderOfferAnswered) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *RiderOfferAnswered) GetRiderId() string {
+	if x != nil {
+		return x.RiderId
+	}
+	return ""
+}
+
+func (x *RiderOfferAnswered) GetOfferId() string {
+	if x != nil {
+		return x.OfferId
+	}
+	return ""
+}
+
+func (x *RiderOfferAnswered) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *RiderOfferAnswered) GetAnsweredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AnsweredAt
+	}
+	return nil
+}
+
+type RiderTripProgressed struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	RiderId       string                 `protobuf:"bytes,2,opt,name=rider_id,json=riderId,proto3" json:"rider_id,omitempty"`
+	JobId         string                 `protobuf:"bytes,3,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Stage         v11.TripUpdate_Stage   `protobuf:"varint,4,opt,name=stage,proto3,enum=rider.v1.TripUpdate_Stage" json:"stage,omitempty"`
+	At            *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=at,proto3" json:"at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RiderTripProgressed) Reset() {
+	*x = RiderTripProgressed{}
+	mi := &file_events_v1_events_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RiderTripProgressed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RiderTripProgressed) ProtoMessage() {}
+
+func (x *RiderTripProgressed) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RiderTripProgressed.ProtoReflect.Descriptor instead.
+func (*RiderTripProgressed) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RiderTripProgressed) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *RiderTripProgressed) GetRiderId() string {
+	if x != nil {
+		return x.RiderId
+	}
+	return ""
+}
+
+func (x *RiderTripProgressed) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *RiderTripProgressed) GetStage() v11.TripUpdate_Stage {
+	if x != nil {
+		return x.Stage
+	}
+	return v11.TripUpdate_Stage(0)
+}
+
+func (x *RiderTripProgressed) GetAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.At
+	}
+	return nil
+}
+
+// Envelope for rider-events.
+type RiderEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Event:
+	//
+	//	*RiderEvent_OfferAnswered
+	//	*RiderEvent_TripProgressed
+	Event         isRiderEvent_Event `protobuf_oneof:"event"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RiderEvent) Reset() {
+	*x = RiderEvent{}
+	mi := &file_events_v1_events_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RiderEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RiderEvent) ProtoMessage() {}
+
+func (x *RiderEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_events_v1_events_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RiderEvent.ProtoReflect.Descriptor instead.
+func (*RiderEvent) Descriptor() ([]byte, []int) {
+	return file_events_v1_events_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RiderEvent) GetEvent() isRiderEvent_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *RiderEvent) GetOfferAnswered() *RiderOfferAnswered {
+	if x != nil {
+		if x, ok := x.Event.(*RiderEvent_OfferAnswered); ok {
+			return x.OfferAnswered
+		}
+	}
+	return nil
+}
+
+func (x *RiderEvent) GetTripProgressed() *RiderTripProgressed {
+	if x != nil {
+		if x, ok := x.Event.(*RiderEvent_TripProgressed); ok {
+			return x.TripProgressed
+		}
+	}
+	return nil
+}
+
+type isRiderEvent_Event interface {
+	isRiderEvent_Event()
+}
+
+type RiderEvent_OfferAnswered struct {
+	OfferAnswered *RiderOfferAnswered `protobuf:"bytes,1,opt,name=offer_answered,json=offerAnswered,proto3,oneof"`
+}
+
+type RiderEvent_TripProgressed struct {
+	TripProgressed *RiderTripProgressed `protobuf:"bytes,2,opt,name=trip_progressed,json=tripProgressed,proto3,oneof"`
+}
+
+func (*RiderEvent_OfferAnswered) isRiderEvent_Event() {}
+
+func (*RiderEvent_TripProgressed) isRiderEvent_Event() {}
+
 var File_events_v1_events_proto protoreflect.FileDescriptor
 
 const file_events_v1_events_proto_rawDesc = "" +
 	"\n" +
-	"\x16events/v1/events.proto\x12\tevents.v1\x1a\x10geo/v1/geo.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd6\x02\n" +
+	"\x16events/v1/events.proto\x12\tevents.v1\x1a\x10geo/v1/geo.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14rider/v1/rider.proto\"\xd6\x02\n" +
 	"\x15RiderLocationReported\x12\x19\n" +
 	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x19\n" +
 	"\brider_id\x18\x02 \x01(\tR\ariderId\x12\x1b\n" +
@@ -226,15 +616,43 @@ const file_events_v1_events_proto_rawDesc = "" +
 	"\vrecorded_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"recordedAt\x12;\n" +
 	"\vreceived_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt\"\xe8\x01\n" +
-	"\fOrderCreated\x12\x19\n" +
-	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x19\n" +
-	"\border_id\x18\x02 \x01(\tR\aorderId\x12\x1b\n" +
+	"receivedAt\"\xe2\x01\n" +
+	"\n" +
+	"JobCreated\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x1b\n" +
 	"\tregion_id\x18\x03 \x01(\tR\bregionId\x12&\n" +
 	"\x06pickup\x18\x04 \x01(\v2\x0e.geo.v1.LatLngR\x06pickup\x12\"\n" +
 	"\x04drop\x18\x05 \x01(\v2\x0e.geo.v1.LatLngR\x04drop\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAtB\xb8\x01\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x9c\x01\n" +
+	"\fJobCancelled\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x1b\n" +
+	"\tregion_id\x18\x03 \x01(\tR\bregionId\x12=\n" +
+	"\fcancelled_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vcancelledAt\"\x7f\n" +
+	"\bJobEvent\x121\n" +
+	"\acreated\x18\x01 \x01(\v2\x15.events.v1.JobCreatedH\x00R\acreated\x127\n" +
+	"\tcancelled\x18\x02 \x01(\v2\x17.events.v1.JobCancelledH\x00R\tcancelledB\a\n" +
+	"\x05event\"\xbe\x01\n" +
+	"\x12RiderOfferAnswered\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x19\n" +
+	"\brider_id\x18\x02 \x01(\tR\ariderId\x12\x19\n" +
+	"\boffer_id\x18\x03 \x01(\tR\aofferId\x12\x1a\n" +
+	"\baccepted\x18\x04 \x01(\bR\baccepted\x12;\n" +
+	"\vanswered_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"answeredAt\"\xc0\x01\n" +
+	"\x13RiderTripProgressed\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12\x19\n" +
+	"\brider_id\x18\x02 \x01(\tR\ariderId\x12\x15\n" +
+	"\x06job_id\x18\x03 \x01(\tR\x05jobId\x120\n" +
+	"\x05stage\x18\x04 \x01(\x0e2\x1a.rider.v1.TripUpdate.StageR\x05stage\x12*\n" +
+	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"\xa8\x01\n" +
+	"\n" +
+	"RiderEvent\x12F\n" +
+	"\x0eoffer_answered\x18\x01 \x01(\v2\x1d.events.v1.RiderOfferAnsweredH\x00R\rofferAnswered\x12I\n" +
+	"\x0ftrip_progressed\x18\x02 \x01(\v2\x1e.events.v1.RiderTripProgressedH\x00R\x0etripProgressedB\a\n" +
+	"\x05eventB\xb8\x01\n" +
 	"\rcom.events.v1B\vEventsProtoP\x01ZUgithub.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/events/v1;eventsv1\xa2\x02\x03EXX\xaa\x02\tEvents.V1\xca\x02\tEvents\\V1\xe2\x02\x15Events\\V1\\GPBMetadata\xea\x02\n" +
 	"Events::V1b\x06proto3"
 
@@ -250,25 +668,39 @@ func file_events_v1_events_proto_rawDescGZIP() []byte {
 	return file_events_v1_events_proto_rawDescData
 }
 
-var file_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_events_v1_events_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_events_v1_events_proto_goTypes = []any{
 	(*RiderLocationReported)(nil), // 0: events.v1.RiderLocationReported
-	(*OrderCreated)(nil),          // 1: events.v1.OrderCreated
-	(*v1.LatLng)(nil),             // 2: geo.v1.LatLng
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
+	(*JobCreated)(nil),            // 1: events.v1.JobCreated
+	(*JobCancelled)(nil),          // 2: events.v1.JobCancelled
+	(*JobEvent)(nil),              // 3: events.v1.JobEvent
+	(*RiderOfferAnswered)(nil),    // 4: events.v1.RiderOfferAnswered
+	(*RiderTripProgressed)(nil),   // 5: events.v1.RiderTripProgressed
+	(*RiderEvent)(nil),            // 6: events.v1.RiderEvent
+	(*v1.LatLng)(nil),             // 7: geo.v1.LatLng
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(v11.TripUpdate_Stage)(0),     // 9: rider.v1.TripUpdate.Stage
 }
 var file_events_v1_events_proto_depIdxs = []int32{
-	2, // 0: events.v1.RiderLocationReported.position:type_name -> geo.v1.LatLng
-	3, // 1: events.v1.RiderLocationReported.recorded_at:type_name -> google.protobuf.Timestamp
-	3, // 2: events.v1.RiderLocationReported.received_at:type_name -> google.protobuf.Timestamp
-	2, // 3: events.v1.OrderCreated.pickup:type_name -> geo.v1.LatLng
-	2, // 4: events.v1.OrderCreated.drop:type_name -> geo.v1.LatLng
-	3, // 5: events.v1.OrderCreated.created_at:type_name -> google.protobuf.Timestamp
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	7,  // 0: events.v1.RiderLocationReported.position:type_name -> geo.v1.LatLng
+	8,  // 1: events.v1.RiderLocationReported.recorded_at:type_name -> google.protobuf.Timestamp
+	8,  // 2: events.v1.RiderLocationReported.received_at:type_name -> google.protobuf.Timestamp
+	7,  // 3: events.v1.JobCreated.pickup:type_name -> geo.v1.LatLng
+	7,  // 4: events.v1.JobCreated.drop:type_name -> geo.v1.LatLng
+	8,  // 5: events.v1.JobCreated.created_at:type_name -> google.protobuf.Timestamp
+	8,  // 6: events.v1.JobCancelled.cancelled_at:type_name -> google.protobuf.Timestamp
+	1,  // 7: events.v1.JobEvent.created:type_name -> events.v1.JobCreated
+	2,  // 8: events.v1.JobEvent.cancelled:type_name -> events.v1.JobCancelled
+	8,  // 9: events.v1.RiderOfferAnswered.answered_at:type_name -> google.protobuf.Timestamp
+	9,  // 10: events.v1.RiderTripProgressed.stage:type_name -> rider.v1.TripUpdate.Stage
+	8,  // 11: events.v1.RiderTripProgressed.at:type_name -> google.protobuf.Timestamp
+	4,  // 12: events.v1.RiderEvent.offer_answered:type_name -> events.v1.RiderOfferAnswered
+	5,  // 13: events.v1.RiderEvent.trip_progressed:type_name -> events.v1.RiderTripProgressed
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_events_v1_events_proto_init() }
@@ -276,13 +708,21 @@ func file_events_v1_events_proto_init() {
 	if File_events_v1_events_proto != nil {
 		return
 	}
+	file_events_v1_events_proto_msgTypes[3].OneofWrappers = []any{
+		(*JobEvent_Created)(nil),
+		(*JobEvent_Cancelled)(nil),
+	}
+	file_events_v1_events_proto_msgTypes[6].OneofWrappers = []any{
+		(*RiderEvent_OfferAnswered)(nil),
+		(*RiderEvent_TripProgressed)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_events_v1_events_proto_rawDesc), len(file_events_v1_events_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -12,7 +12,9 @@ import (
 
 // Topic names.
 const (
-	TopicRiderLocations = "rider-locations"
+	TopicRiderLocations = "rider-locations" // key: rider_id
+	TopicJobEvents      = "job-events"      // key: region_id of the pickup
+	TopicRiderEvents    = "rider-events"    // key: rider_id
 )
 
 // Brokers splits a comma-separated broker list ("localhost:19092,...").

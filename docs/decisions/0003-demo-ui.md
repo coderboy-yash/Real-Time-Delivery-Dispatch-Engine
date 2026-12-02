@@ -46,6 +46,13 @@ background reader the shutdown context therefore cut connections without a
 close frame. Fix: the reader watches only "client left"; shutdown cancels
 the stream separately.
 
+Second bug of the same family (Phase 2, again caught by the test): once the
+stream also forwarded live snapshots, shutdown could cancel a context while
+a *write* was in progress — and a cancelled write drops the connection too.
+Final rule: no context that shutdown cancels is ever handed to a read or a
+write. The loop checks for shutdown between writes, then sends the close
+frame itself.
+
 ## Alternatives considered
 
 - **Leaflet** — simpler, but too slow for thousands of moving points.

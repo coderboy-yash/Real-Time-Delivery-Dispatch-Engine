@@ -39,6 +39,7 @@ export function SimulatorPanel(props: { sim: SimStatus | null }) {
     >
       <p className="mb-3 text-[12px] leading-relaxed text-neutral-400">
         Simulated riders driving real Bengaluru roads, connected through the Rider Stream API like real rider apps.
+        They accept ~85% of offers, decline ~10% and ignore the rest.
       </p>
 
       <div className="mb-1 flex items-baseline justify-between text-[11px] text-neutral-500">
@@ -79,6 +80,8 @@ export function SimulatorPanel(props: { sim: SimStatus | null }) {
         <dl className="mt-3 grid grid-cols-2 gap-y-1 border-t border-white/[0.06] pt-2 text-[11px]">
           <dt className="text-neutral-500">Positions sent</dt>
           <dd className="text-right font-mono tabular-nums text-neutral-300">{num(sim.sent)}</dd>
+          <dt className="text-neutral-500">Simulation speed</dt>
+          <dd className="text-right font-mono tabular-nums text-neutral-300">{sim.speed}× real time</dd>
           <dt className="text-neutral-500">Reconnects</dt>
           <dd className="text-right font-mono tabular-nums text-neutral-300">{num(sim.reconnects)}</dd>
         </dl>

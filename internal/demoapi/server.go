@@ -15,14 +15,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
+
+var errShuttingDown = errors.New("server shutting down")
 
 // Message is the envelope of everything sent to the UI. Type tells the UI
 // how to read Data. Keep in sync with web/src/live/messages.ts.
@@ -51,6 +55,7 @@ type Server struct {
 	heartbeat time.Duration
 	hub       *Hub
 	sim       SimulatorControl // nil: simulator controls disabled
+	jobs      *JobsProxy       // nil: job controls disabled
 	// shutdown is cancelled when the HTTP server shuts down. WebSocket
 	// connections are long-lived and http.Server.Shutdown does not wait for
 	// or close them, so each one watches this context and closes itself.
@@ -63,11 +68,13 @@ type Options struct {
 	Heartbeat time.Duration    // default 1s
 	Hub       *Hub             // live messages to broadcast (default: empty hub)
 	Simulator SimulatorControl // optional
+	Jobs      *JobsProxy       // optional
 }
 
 // SimulatorControl changes the simulated fleet.
 type SimulatorControl interface {
 	SetRiders(ctx context.Context, count int, seed uint64) (*SimStatus, error)
+	SetJobsPerMinute(ctx context.Context, perMinute int) (*SimStatus, error)
 }
 
 // New returns a Server. shutdown must be cancelled when the service stops.
@@ -85,6 +92,7 @@ func New(shutdown context.Context, log *slog.Logger, opts Options) *Server {
 		heartbeat: opts.Heartbeat,
 		hub:       opts.Hub,
 		sim:       opts.Simulator,
+		jobs:      opts.Jobs,
 		shutdown:  shutdown,
 	}
 }
@@ -97,6 +105,10 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /ws", s.handleWS)
 	mux.HandleFunc("POST /api/simulator", s.handleSetSimulator)
+	mux.HandleFunc("POST /api/simulator/jobs-rate", s.handleJobsRate)
+	mux.HandleFunc("POST /api/jobs", s.handleCreateJob)
+	mux.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
+	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.handleCancelJob)
 	return mux
 }
 
@@ -121,13 +133,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	clientGone := conn.CloseRead(r.Context())
 
 	// The stream stops when the client leaves OR the server shuts down.
-	ctx, cancel := context.WithCancel(clientGone)
-	defer cancel()
-	stopOnShutdown := context.AfterFunc(s.shutdown, cancel)
-	defer stopOnShutdown()
-
+	// Shutdown is checked by the loop BETWEEN writes, never by cancelling a
+	// write's context: in this library a cancelled write also drops the
+	// connection, and the browser would not get the "going away" close.
 	s.log.Info("ui connected", "remote", r.RemoteAddr)
-	err = s.stream(ctx, conn)
+	err = s.stream(clientGone, conn)
 	switch {
 	case s.shutdown.Err() != nil:
 		_ = conn.Close(websocket.StatusGoingAway, "server shutting down")
@@ -149,9 +159,14 @@ func (s *Server) stream(ctx context.Context, conn *websocket.Conn) error {
 	ticker := time.NewTicker(s.heartbeat)
 	defer ticker.Stop()
 	for {
+		if s.shutdown.Err() != nil {
+			return errShuttingDown
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-s.shutdown.Done():
+			return errShuttingDown
 		case <-sub.notify:
 			for _, msg := range sub.take() {
 				if err := s.send(ctx, conn, msg.Type, msg.Data); err != nil {
@@ -196,6 +211,90 @@ func (s *Server) handleSetSimulator(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(status)
+}
+
+func (s *Server) handleJobsRate(w http.ResponseWriter, r *http.Request) {
+	if !s.writeAllowed(w, r) {
+		return
+	}
+	if s.sim == nil {
+		http.Error(w, "simulator control not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var req struct {
+		PerMinute int `json:"perMinute"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	status, err := s.sim.SetJobsPerMinute(r.Context(), req.PerMinute)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(status)
+}
+
+func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
+	if !s.writeAllowed(w, r) || !s.jobsConfigured(w) {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		http.Error(w, "body too large", http.StatusBadRequest)
+		return
+	}
+	body, err = consoleJob(body)
+	if err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	s.forward(w, r, http.MethodPost, "/v1/jobs", body)
+}
+
+func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
+	if !s.jobsConfigured(w) {
+		return
+	}
+	s.forward(w, r, http.MethodGet, "/v1/jobs/"+url.PathEscape(r.PathValue("id")), nil)
+}
+
+func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
+	if !s.writeAllowed(w, r) || !s.jobsConfigured(w) {
+		return
+	}
+	s.forward(w, r, http.MethodPost, "/v1/jobs/"+url.PathEscape(r.PathValue("id"))+"/cancel", []byte("{}"))
+}
+
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, method, path string, body []byte) {
+	status, out, err := s.jobs.Do(r.Context(), method, path, body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(out)
+}
+
+func (s *Server) jobsConfigured(w http.ResponseWriter) bool {
+	if s.jobs == nil {
+		http.Error(w, "jobs API not configured", http.StatusServiceUnavailable)
+		return false
+	}
+	return true
+}
+
+// writeAllowed applies the CSRF rules (see handleSetSimulator) to any
+// state-changing request.
+func (s *Server) writeAllowed(w http.ResponseWriter, r *http.Request) bool {
+	if !allowedOrigin(r.Header.Get("Origin")) || r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+	return true
 }
 
 func allowedOrigin(origin string) bool {

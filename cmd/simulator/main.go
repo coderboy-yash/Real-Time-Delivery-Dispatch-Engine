@@ -9,6 +9,9 @@
 //	SIM_SEED           random seed (default 1)
 //	SIM_RAMP_PER_SEC   riders started per second (default 50)
 //	SIM_CONNS          gRPC connections to spread riders over (default 8)
+//	SIM_SPEED          simulation speed, 1 = real time (default 3)
+//	SIM_JOBS_PER_MIN   automatic jobs per minute (default 0; set from the UI)
+//	JOBS_URL           Jobs API (default http://127.0.0.1:8080)
 //	LOG_LEVEL          debug | info | warn | error (default info)
 package main
 
@@ -46,6 +49,9 @@ func mainErr() error {
 	seed := env.Int("SIM_SEED", 1)
 	ramp := env.Int("SIM_RAMP_PER_SEC", 50)
 	nConns := env.Int("SIM_CONNS", 8)
+	speed := env.Int("SIM_SPEED", 3)
+	jobsPerMin := env.Int("SIM_JOBS_PER_MIN", 0)
+	jobsURL := env.String("JOBS_URL", "http://127.0.0.1:8080")
 	levelName := env.String("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
 		return err
@@ -76,7 +82,10 @@ func mainErr() error {
 		Conns:         conns,
 		Log:           log,
 		RampPerSecond: ramp,
+		Speed:         float64(speed),
+		Jobs:          simulator.NewJobsClient(jobsURL),
 	})
+	fleet.SetJobsPerMinute(jobsPerMin)
 	fleet.SetTarget(min(riders, simulator.MaxRiders), uint64(seed))
 
 	ln, err := net.Listen("tcp", controlAddr)
@@ -86,5 +95,5 @@ func mainErr() error {
 	log.Info("simulator started", "control", ln.Addr().String(), "gateway", gatewayAddr, "riders", riders)
 
 	srv := &http.Server{Handler: fleet.Handler(), ReadHeaderTimeout: 5 * time.Second}
-	return run.Run(ctx, log, fleet.Run, run.HTTPServer(srv, ln, 5*time.Second))
+	return run.Run(ctx, log, fleet.Run, fleet.RunJobs, run.HTTPServer(srv, ln, 5*time.Second))
 }
