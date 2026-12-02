@@ -96,7 +96,7 @@ export function JobsPanel(props: {
           + New job
         </button>
       ) : (
-        <div className="mb-3 rounded border border-red-500/40 bg-red-500/[0.06] p-2.5">
+        <div className="mb-3 rounded border border-red-500/40 bg-red-500/6 p-2.5">
           <Step n={1} done={!!draft.pickup} active={!draft.pickup} label="Click the map to set the pickup (start)" point={draft.pickup} />
           <Step n={2} done={!!draft.drop} active={!!draft.pickup && !draft.drop} label="Click the map to set the drop (end)" point={draft.drop} />
           <div className="mt-2 flex gap-2">
@@ -112,7 +112,7 @@ export function JobsPanel(props: {
                 setDraft(null);
                 setError(null);
               }}
-              className="rounded border border-white/15 px-3 py-1.5 text-[12px] text-neutral-300 hover:bg-white/[0.05]"
+              className="rounded border border-white/15 px-3 py-1.5 text-[12px] text-neutral-300 hover:bg-white/5"
             >
               Cancel
             </button>
@@ -134,7 +134,7 @@ export function JobsPanel(props: {
               disabled={!props.sim}
               onClick={() => setRate(r)}
               className={`border-r border-white/10 py-1 font-mono text-[11px] last:border-r-0 disabled:opacity-40 ${
-                rate === r ? "bg-red-500/20 text-red-300" : "text-neutral-300 hover:bg-white/[0.05]"
+                rate === r ? "bg-red-500/20 text-red-300" : "text-neutral-300 hover:bg-white/5"
               }`}
             >
               {r === 0 ? "Off" : `${r}/m`}
@@ -150,7 +150,7 @@ export function JobsPanel(props: {
             key={j.id}
             onClick={() => props.onSelect(j.id)}
             className={`flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] ${
-              j.id === props.selectedJobId ? "bg-white/[0.08]" : "hover:bg-white/[0.04]"
+              j.id === props.selectedJobId ? "bg-white/8" : "hover:bg-white/4"
             }`}
           >
             <StatusChip status={j.status} />

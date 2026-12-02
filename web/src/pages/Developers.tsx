@@ -88,7 +88,7 @@ export function Developers() {
           <h3 className="mt-4 mb-2 text-[12px] font-medium text-neutral-300">Messages</h3>
           <table className="w-full text-left text-[12px]">
             <thead className="text-neutral-500">
-              <tr className="border-b border-white/[0.06]">
+              <tr className="border-b border-white/6">
                 <th className="py-1.5 font-normal">Direction</th>
                 <th className="py-1.5 font-normal">Message</th>
                 <th className="py-1.5 font-normal">Purpose</th>
@@ -158,7 +158,7 @@ export function Developers() {
 
 function Surface(props: { title: string; badge: ReactNode; body: string }) {
   return (
-    <div className="rounded-md border border-white/[0.08] bg-[#141414] p-3">
+    <div className="rounded-md border border-white/8 bg-[#141414] p-3">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="text-[13px] font-medium text-neutral-100">{props.title}</span>
         {props.badge}
@@ -170,7 +170,7 @@ function Surface(props: { title: string; badge: ReactNode; body: string }) {
 
 function Row(props: { dir: string; msg: string; note: string; muted?: boolean }) {
   return (
-    <tr className={`border-b border-white/[0.04] align-top ${props.muted ? "opacity-50" : ""}`}>
+    <tr className={`border-b border-white/4 align-top ${props.muted ? "opacity-50" : ""}`}>
       <td className="py-1.5 pr-3 whitespace-nowrap text-neutral-500">{props.dir}</td>
       <td className="py-1.5 pr-3 font-mono text-[11.5px] text-neutral-200">{props.msg}</td>
       <td className="py-1.5 text-neutral-400">{props.note}</td>
@@ -180,7 +180,7 @@ function Row(props: { dir: string; msg: string; note: string; muted?: boolean })
 
 function Code(props: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded border border-white/[0.06] bg-[#050505] p-3 font-mono text-[12px] leading-relaxed text-neutral-300">
+    <pre className="overflow-x-auto rounded border border-white/6 bg-[#050505] p-3 font-mono text-[12px] leading-relaxed text-neutral-300">
       {props.children}
     </pre>
   );

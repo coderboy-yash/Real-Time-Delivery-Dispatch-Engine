@@ -75,7 +75,7 @@ export function JobDetail(props: { job: Job | null; onClose: () => void }) {
             <button
               onClick={cancel}
               disabled={cancelling}
-              className="mt-3 w-full rounded border border-white/15 py-1.5 text-[12px] text-neutral-300 hover:bg-white/[0.05] disabled:opacity-40"
+              className="mt-3 w-full rounded border border-white/15 py-1.5 text-[12px] text-neutral-300 hover:bg-white/5 disabled:opacity-40"
             >
               {cancelling ? "Cancelling…" : "Cancel job"}
             </button>

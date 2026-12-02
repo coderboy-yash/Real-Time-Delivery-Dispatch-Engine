@@ -45,7 +45,7 @@ export function LiveOps(props: { riders: RidersSnapshot | null; stats: Stats | n
         )}
       </div>
 
-      <aside className="flex w-[340px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-white/[0.08] bg-[#0a0a0a] p-3">
+      <aside className="flex w-85 shrink-0 flex-col gap-3 overflow-y-auto border-l border-white/8 bg-[#0a0a0a] p-3">
         <div className="grid grid-cols-3 gap-2">
           <Kpi label="Available" value={num(counts.a)} hint="Online riders free to take a job." />
           <Kpi label="Offered" value={num(counts.o)} hint="Riders deciding on an offer right now (15 s to answer)." />

@@ -14,7 +14,7 @@ export function TopBar(props: {
 }) {
   const s = STATUS[props.status];
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#050505] px-5">
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/8 bg-[#050505] px-5">
       <div>
         <h1 className="text-[15px] font-semibold text-neutral-50">{props.title}</h1>
         <p className="text-[12px] text-neutral-500">{props.subtitle}</p>

@@ -57,7 +57,7 @@ export function SimulatorPanel(props: { sim: SimStatus | null }) {
             disabled={busy || !sim}
             onClick={() => setRiders(n)}
             className={`border-r border-white/10 py-1.5 font-mono text-[11px] tabular-nums last:border-r-0 disabled:opacity-40 ${
-              sim?.target === n ? "bg-red-500/20 text-red-300" : "text-neutral-300 hover:bg-white/[0.05]"
+              sim?.target === n ? "bg-red-500/20 text-red-300" : "text-neutral-300 hover:bg-white/5"
             }`}
           >
             {n >= 1000 ? `${n / 1000}k` : n}
@@ -77,7 +77,7 @@ export function SimulatorPanel(props: { sim: SimStatus | null }) {
       </label>
 
       {sim && (
-        <dl className="mt-3 grid grid-cols-2 gap-y-1 border-t border-white/[0.06] pt-2 text-[11px]">
+        <dl className="mt-3 grid grid-cols-2 gap-y-1 border-t border-white/6 pt-2 text-[11px]">
           <dt className="text-neutral-500">Positions sent</dt>
           <dd className="text-right font-mono tabular-nums text-neutral-300">{num(sim.sent)}</dd>
           <dt className="text-neutral-500">Simulation speed</dt>

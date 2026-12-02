@@ -9,7 +9,7 @@ const NAV: { page: Page; label: string; icon: ReactNode }[] = [
 
 export function Sidebar(props: { page: Page }) {
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-r border-white/[0.08] bg-[#050505]">
+    <aside className="flex w-56 shrink-0 flex-col border-r border-white/8 bg-[#050505]">
       <div className="flex items-center gap-2.5 px-4 py-4">
         <Logo />
         <div className="leading-tight">
@@ -26,7 +26,7 @@ export function Sidebar(props: { page: Page }) {
               key={item.page}
               href={`#/${item.page}`}
               className={`flex items-center gap-2.5 rounded px-2.5 py-1.5 text-[13px] ${
-                active ? "bg-white/[0.07] text-neutral-50" : "text-neutral-400 hover:bg-white/[0.04] hover:text-neutral-200"
+                active ? "bg-white/7 text-neutral-50" : "text-neutral-400 hover:bg-white/4 hover:text-neutral-200"
               }`}
             >
               <span className={active ? "text-red-400" : "text-neutral-500"}>{item.icon}</span>
@@ -36,7 +36,7 @@ export function Sidebar(props: { page: Page }) {
         })}
       </nav>
 
-      <div className="mt-auto border-t border-white/[0.06] px-4 py-3 text-[11px] leading-relaxed text-neutral-500">
+      <div className="mt-auto border-t border-white/6 px-4 py-3 text-[11px] leading-relaxed text-neutral-500">
         <div className="flex justify-between">
           <span>Environment</span>
           <span className="text-neutral-300">Sandbox</span>

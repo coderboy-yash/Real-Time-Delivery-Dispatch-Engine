@@ -29,7 +29,7 @@ export function SystemPage(props: { stats: Stats | null }) {
         <Panel title="Components" action={<span className="text-[11px] text-neutral-500">checked every second</span>}>
           <table className="w-full text-left text-[13px]">
             <thead className="text-[11px] text-neutral-500">
-              <tr className="border-b border-white/[0.06]">
+              <tr className="border-b border-white/6">
                 <th className="py-1.5 font-normal">Component</th>
                 <th className="py-1.5 font-normal">Role</th>
                 <th className="py-1.5 font-normal">Status</th>
@@ -38,7 +38,7 @@ export function SystemPage(props: { stats: Stats | null }) {
             </thead>
             <tbody>
               {components.map((c) => (
-                <tr key={c.name} className="border-b border-white/[0.04]">
+                <tr key={c.name} className="border-b border-white/4">
                   <td className="py-2 text-neutral-100">{c.name}</td>
                   <td className="py-2 text-neutral-400">{c.role}</td>
                   <td className="py-2">
