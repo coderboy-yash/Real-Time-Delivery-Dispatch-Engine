@@ -42,10 +42,12 @@ for font in "${FONTS[@]}"; do
   done
 done | xargs -0 -P 16 -n 2 sh -c 'curl -fsS -o "$1" "$0" 2>/dev/null || rm -f "$1"'
 
-# 3. Sprites (normal + high-DPI screens).
+# 3. Sprites for the light, dark and black map themes (normal + high-DPI screens).
 echo "==> Sprites"
-for f in light.json light.png light@2x.json light@2x.png; do
-  curl -fsS -o "$OUT/sprites/$f" "$ASSETS/sprites/v4/$f"
+for flavor in light dark black; do
+  for f in "$flavor.json" "$flavor.png" "$flavor@2x.json" "$flavor@2x.png"; do
+    curl -fsS -o "$OUT/sprites/$f" "$ASSETS/sprites/v4/$f"
+  done
 done
 
 echo "==> Done: $(du -sh "$OUT" | cut -f1) in web/public/basemap"

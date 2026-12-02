@@ -8,8 +8,9 @@
 /data/
 /web/public/basemap/
 
-# Build output
+# Build output and local logs
 /bin/
+/logs/
 /web/dist/
 /web/node_modules/
 

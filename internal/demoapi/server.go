@@ -12,6 +12,7 @@ package demoapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -48,6 +49,8 @@ type Server struct {
 	version   string
 	startedAt time.Time
 	heartbeat time.Duration
+	hub       *Hub
+	sim       SimulatorControl // nil: simulator controls disabled
 	// shutdown is cancelled when the HTTP server shuts down. WebSocket
 	// connections are long-lived and http.Server.Shutdown does not wait for
 	// or close them, so each one watches this context and closes itself.
@@ -57,7 +60,14 @@ type Server struct {
 // Options configures a Server.
 type Options struct {
 	Version   string
-	Heartbeat time.Duration // default 1s
+	Heartbeat time.Duration    // default 1s
+	Hub       *Hub             // live messages to broadcast (default: empty hub)
+	Simulator SimulatorControl // optional
+}
+
+// SimulatorControl changes the simulated fleet.
+type SimulatorControl interface {
+	SetRiders(ctx context.Context, count int, seed uint64) (*SimStatus, error)
 }
 
 // New returns a Server. shutdown must be cancelled when the service stops.
@@ -65,11 +75,16 @@ func New(shutdown context.Context, log *slog.Logger, opts Options) *Server {
 	if opts.Heartbeat <= 0 {
 		opts.Heartbeat = time.Second
 	}
+	if opts.Hub == nil {
+		opts.Hub = NewHub()
+	}
 	return &Server{
 		log:       log,
 		version:   opts.Version,
 		startedAt: time.Now().UTC(),
 		heartbeat: opts.Heartbeat,
+		hub:       opts.Hub,
+		sim:       opts.Simulator,
 		shutdown:  shutdown,
 	}
 }
@@ -81,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("GET /ws", s.handleWS)
+	mux.HandleFunc("POST /api/simulator", s.handleSetSimulator)
 	return mux
 }
 
@@ -127,18 +143,67 @@ func (s *Server) stream(ctx context.Context, conn *websocket.Conn) error {
 		return err
 	}
 
+	sub, leave := s.hub.Subscribe()
+	defer leave()
+
 	ticker := time.NewTicker(s.heartbeat)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-sub.notify:
+			for _, msg := range sub.take() {
+				if err := s.send(ctx, conn, msg.Type, msg.Data); err != nil {
+					return err
+				}
+			}
 		case now := <-ticker.C:
 			if err := s.send(ctx, conn, "heartbeat", Heartbeat{ServerTime: now.UTC()}); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// handleSetSimulator changes the number of simulated riders.
+//
+// CSRF protection: any website open in the user's browser could send a
+// POST to localhost. Requiring a JSON content type forces browsers to ask
+// permission first (a CORS preflight), which we never grant; and if the
+// browser sends an Origin, it must be the demo UI.
+func (s *Server) handleSetSimulator(w http.ResponseWriter, r *http.Request) {
+	if !allowedOrigin(r.Header.Get("Origin")) || r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if s.sim == nil {
+		http.Error(w, "simulator control not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var req struct {
+		Count int    `json:"count"`
+		Seed  uint64 `json:"seed"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	status, err := s.sim.SetRiders(r.Context(), req.Count, req.Seed)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(status)
+}
+
+func allowedOrigin(origin string) bool {
+	switch origin {
+	case "", "http://localhost:5173", "http://127.0.0.1:5173":
+		return true
+	}
+	return false
 }
 
 // send writes one message, giving up after 5s so one stuck browser can

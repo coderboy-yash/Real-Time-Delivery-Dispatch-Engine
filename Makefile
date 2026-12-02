@@ -73,6 +73,10 @@ test: ## Run all Go tests with the race detector
 build: ## Build all Go services into bin/
 	go build -o bin/ ./cmd/...
 
+.PHONY: measure
+measure: ## Measure the location pipeline at 200, 600 and 1,000 riders
+	./scripts/measure-locations.sh
+
 # ---- Demo -------------------------------------------------------------------
 
 .PHONY: demo-api
@@ -92,4 +96,17 @@ demo: ## Run demo API and UI together (Ctrl+C stops both)
 	@trap 'kill 0' INT TERM; \
 	DEMO_MODE=true go run ./cmd/demo-api & \
 	(cd web && npm run dev) & \
+	wait
+
+.PHONY: dev
+dev: build ## Run EVERYTHING: gateway, location, simulator, demo API, UI (Ctrl+C stops all)
+	@mkdir -p logs; \
+	trap 'kill 0' INT TERM; \
+	bin/gateway   > logs/gateway.log   2>&1 & \
+	bin/location  > logs/location.log  2>&1 & \
+	sleep 2; \
+	bin/simulator > logs/simulator.log 2>&1 & \
+	DEMO_MODE=true bin/demo-api > logs/demo-api.log 2>&1 & \
+	(cd web && npm run dev) & \
+	echo "Logs in logs/. Open http://localhost:5173 and pick a fleet size."; \
 	wait

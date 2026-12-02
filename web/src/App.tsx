@@ -1,53 +1,31 @@
-import { CityMap } from "./map/CityMap";
-import { useDemoSocket, type ConnectionStatus } from "./live/useDemoSocket";
+import { useDemoSocket } from "./live/useDemoSocket";
+import { useHashRoute, type Page } from "./lib/useHashRoute";
+import { Sidebar } from "./shell/Sidebar";
+import { TopBar } from "./shell/TopBar";
+import { LiveOps } from "./pages/LiveOps";
+import { Developers } from "./pages/Developers";
+import { SystemPage } from "./pages/SystemPage";
+
+const TITLES: Record<Page, { title: string; subtitle: string }> = {
+  live: { title: "Live operations", subtitle: "Every online rider in the service area, updated every second" },
+  developers: { title: "Developers", subtitle: "Connect a rider app and a platform backend" },
+  system: { title: "System", subtitle: "Health of every component and the guarantees the pipeline gives" },
+};
 
 export function App() {
   const live = useDemoSocket();
+  const page = useHashRoute();
+  const t = TITLES[page];
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 text-slate-900">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
-        <div>
-          <h1 className="text-base font-semibold">Real-Time Delivery Dispatch Engine</h1>
-          <p className="text-xs text-slate-500">Bengaluru · live demo</p>
-        </div>
-        <ConnectionBadge
-          status={live.status}
-          version={live.hello?.version}
-          lastHeartbeat={live.lastHeartbeat}
-        />
-      </header>
-      <main className="relative flex-1">
-        <CityMap />
-      </main>
-    </div>
-  );
-}
-
-const STATUS_STYLE: Record<ConnectionStatus, { dot: string; label: string }> = {
-  connected: { dot: "bg-emerald-500", label: "Connected" },
-  connecting: { dot: "bg-amber-400", label: "Connecting…" },
-  disconnected: { dot: "bg-rose-500", label: "Disconnected — retrying" },
-};
-
-function ConnectionBadge(props: {
-  status: ConnectionStatus;
-  version?: string;
-  lastHeartbeat: Date | null;
-}) {
-  const style = STATUS_STYLE[props.status];
-  return (
-    <div className="flex items-center gap-2 rounded-full border border-slate-200 px-3 py-1 text-xs">
-      <span className={`h-2 w-2 rounded-full ${style.dot}`} />
-      <span className="font-medium">{style.label}</span>
-      {props.status === "connected" && props.version && (
-        <span className="text-slate-500">demo-api {props.version}</span>
-      )}
-      {props.status === "connected" && props.lastHeartbeat && (
-        <span className="tabular-nums text-slate-400">
-          {props.lastHeartbeat.toLocaleTimeString()}
-        </span>
-      )}
+    <div className="flex h-full bg-[#0a0a0a] text-neutral-200 antialiased">
+      <Sidebar page={page} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar title={t.title} subtitle={t.subtitle} status={live.status} lastHeartbeat={live.lastHeartbeat} />
+        {page === "live" && <LiveOps riders={live.riders} stats={live.stats} />}
+        {page === "developers" && <Developers />}
+        {page === "system" && <SystemPage stats={live.stats} />}
+      </div>
     </div>
   );
 }

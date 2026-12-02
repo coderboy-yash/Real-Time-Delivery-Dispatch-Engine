@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 // The browser only ever talks to the Vite dev server (localhost:5173).
-// /ws is forwarded to the demo-api (127.0.0.1:8090), so there are no
+// /ws and /api are forwarded to the demo-api (127.0.0.1:8090), so there are no
 // cross-origin issues and the demo-api never needs to be exposed.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -13,6 +13,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/ws": { target: "ws://127.0.0.1:8090", ws: true },
+      "/api": { target: "http://127.0.0.1:8090" },
     },
   },
 });

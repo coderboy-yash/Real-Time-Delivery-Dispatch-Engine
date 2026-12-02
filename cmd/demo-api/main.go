@@ -1,4 +1,4 @@
-// Command demo-api serves the demo UI's live data stream.
+// Command demo-api serves the demo UI's live data stream and demo controls.
 //
 //	DEMO_MODE=true go run ./cmd/demo-api
 //
@@ -6,6 +6,10 @@
 //
 //	DEMO_MODE         must be "true" or the service refuses to start
 //	DEMO_API_ADDR     listen address, loopback only (default 127.0.0.1:8090)
+//	VALKEY_ADDR       default localhost:16379
+//	KAFKA_BROKERS     default localhost:19092
+//	SIMULATOR_URL     simulator control API (default http://127.0.0.1:8091)
+//	SNAPSHOT_EVERY    how often the UI gets a new snapshot (default 1s)
 //	LOG_LEVEL         debug | info | warn | error (default info)
 //	SHUTDOWN_TIMEOUT  how long to wait for in-flight requests (default 10s)
 package main
@@ -18,8 +22,14 @@ import (
 	"os"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/valkey-io/valkey-go"
+
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/demoapi"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/config"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/logging"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/run"
 )
@@ -38,6 +48,14 @@ func mainErr() error {
 	env := config.FromOS()
 	demoMode := env.Bool("DEMO_MODE", false)
 	addr := env.String("DEMO_API_ADDR", "127.0.0.1:8090")
+	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
+	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
+	simURL := env.String("SIMULATOR_URL", "http://127.0.0.1:8091")
+	valhallaURL := env.String("VALHALLA_URL", "http://localhost:8012")
+	postgresAddr := env.String("POSTGRES_ADDR", "localhost:15432")
+	gatewayAddr := env.String("GATEWAY_GRPC_ADDR", "127.0.0.1:9090")
+	locationMetrics := env.String("LOCATION_METRICS_URL", "http://127.0.0.1:9102/healthz")
+	snapshotEvery := env.Duration("SNAPSHOT_EVERY", time.Second)
 	levelName := env.String("LOG_LEVEL", "info")
 	shutdownTimeout := env.Duration("SHUTDOWN_TIMEOUT", 10*time.Second)
 	if err := env.Err(); err != nil {
@@ -56,12 +74,79 @@ func mainErr() error {
 	ctx, stop := run.SignalContext(context.Background())
 	defer stop()
 
+	vk, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{valkeyAddr}, DisableCache: true})
+	if err != nil {
+		return fmt.Errorf("valkey: %w", err)
+	}
+	defer vk.Close()
+	store := location.NewStore(vk)
+
+	kc, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
+	if err != nil {
+		return fmt.Errorf("kafka: %w", err)
+	}
+	defer kc.Close()
+	admin := kadm.NewClient(kc)
+	sim := demoapi.NewSimClient(simURL)
+
+	hub := demoapi.NewHub()
+	collector := demoapi.NewCollector(demoapi.Sources{
+		Riders: func(ctx context.Context) ([]demoapi.RiderPos, error) {
+			riders, err := store.AllRiders(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]demoapi.RiderPos, len(riders))
+			for i, r := range riders {
+				out[i] = demoapi.RiderPos{ID: r.ID, Lat: r.Lat, Lng: r.Lng}
+			}
+			return out, nil
+		},
+		Online:  store.OnlineCount,
+		Regions: store.ActiveRegions,
+		EndOffsets: func(ctx context.Context) (int64, error) {
+			offsets, err := admin.ListEndOffsets(ctx, kafka.TopicRiderLocations)
+			if err != nil {
+				return 0, err
+			}
+			var total int64
+			offsets.Each(func(o kadm.ListedOffset) { total += o.Offset })
+			return total, offsets.Error()
+		},
+		ConsumerLag: func(ctx context.Context) (int64, error) {
+			lags, err := admin.Lag(ctx, "location")
+			if err != nil {
+				return 0, err
+			}
+			l, ok := lags["location"]
+			if !ok || l.Error() != nil {
+				return 0, fmt.Errorf("lag unavailable")
+			}
+			return l.Lag.Total(), nil
+		},
+		Simulator: sim.Status,
+		Health: []demoapi.HealthCheck{
+			{Name: "Gateway", Role: "Rider Stream API (gRPC)", Check: demoapi.TCPCheck(gatewayAddr)},
+			{Name: "Location service", Role: "Kafka -> live rider index", Check: demoapi.HTTPCheck(locationMetrics)},
+			{Name: "Kafka", Role: "Event backbone", Check: func(ctx context.Context) error { return kc.Ping(ctx) }},
+			{Name: "Valkey", Role: "Live positions, geo index", Check: func(ctx context.Context) error {
+				return vk.Do(ctx, vk.B().Ping().Build()).Error()
+			}},
+			{Name: "Valhalla", Role: "Road travel times", Check: demoapi.HTTPCheck(valhallaURL + "/status")},
+			{Name: "PostgreSQL", Role: "Jobs, assignments (Phase 2)", Check: demoapi.TCPCheck(postgresAddr)},
+			{Name: "Simulator", Role: "Sandbox rider fleet", Check: func(ctx context.Context) error {
+				_, err := sim.Status(ctx)
+				return err
+			}},
+		},
+	}, hub, log, snapshotEvery)
+
 	// Cancelled when the HTTP server begins shutting down, so open
 	// WebSocket streams close instead of holding the process open.
 	wsShutdown, closeStreams := context.WithCancel(context.Background())
 	defer closeStreams()
 
-	api := demoapi.New(wsShutdown, log, demoapi.Options{Version: version})
+	api := demoapi.New(wsShutdown, log, demoapi.Options{Version: version, Hub: hub, Simulator: sim})
 	srv := &http.Server{
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -74,5 +159,5 @@ func mainErr() error {
 	}
 	log.Info("demo-api listening", "addr", ln.Addr().String(), "version", version)
 
-	return run.Run(ctx, log, run.HTTPServer(srv, ln, shutdownTimeout))
+	return run.Run(ctx, log, collector.Run, run.HTTPServer(srv, ln, shutdownTimeout))
 }

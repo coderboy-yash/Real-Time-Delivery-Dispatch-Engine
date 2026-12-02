@@ -96,12 +96,33 @@ services:
       retries: 15
       start_period: 20s
 
+  # One-shot job: creates Kafka topics once the broker is healthy, then exits.
+  # --if-not-exists makes it safe to run on every `make up`.
+  # Partition counts and retention are design decisions (docs/decisions/0004).
+  kafka-init:
+    image: apache/kafka:4.1.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-euo", "pipefail", "-c"]
+    command:
+      - |
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+            --create --if-not-exists --topic "$$1" --partitions "$$2" \
+            --replication-factor 1 --config retention.ms="$$3"
+        }
+        create rider-locations 12 3600000   # 1 hour
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic rider-locations | head -1
+    mem_limit: 256m
+    restart: "no"
+
   # Road travel times. Our OWN instance with tiles built from OpenStreetMap
   # by scripts/build-tiles.sh. Published on 8012 (not 8002) so it can never
   # be confused with any other Valhalla on this machine.
   valhalla:
     image: ghcr.io/valhalla/valhalla@sha256:ed9f6e85c82ec7051b8ebf9f015f3afba745e831d709c6a4653998d681cc3021
-    command: ["valhalla_service", "/data/valhalla/valhalla.json", "2"]
+    command: ["valhalla_service", "/data/valhalla/valhalla.json", "4"]  # 4 worker threads
     ports:
       - "127.0.0.1:8012:8002"
     volumes:
