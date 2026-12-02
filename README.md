@@ -23,7 +23,7 @@ make basemap          # background map, fonts and icons for the UI (offline)
 make up               # PostgreSQL, Valkey, Kafka, Valhalla — waits until healthy
 make check-valhalla   # a real route and travel-time matrix in Bengaluru
 make web-install      # UI dependencies
-make demo             # demo API + UI -> http://127.0.0.1:5173
+make demo             # demo API + UI -> http://localhost:5173
 ```
 
 `make help` lists every command.
