@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package geo.v1;
+
+// A point on Earth in WGS84 degrees (the same system GPS and OpenStreetMap use).
+message LatLng {
+  double lat = 1;
+  double lng = 2;
+}

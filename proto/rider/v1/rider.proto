@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package rider.v1;
+
+import "geo/v1/geo.proto";
+import "google/protobuf/timestamp.proto";
+
+// RiderService is the long-lived connection between a rider's app and the
+// platform: one bidirectional gRPC stream per online rider.
+//
+//   rider  -> server : Hello (first message), GPS updates, answers to offers
+//   server -> rider  : order offers, the final result of each offer
+//
+// One stream instead of many small requests: the server can push an offer the
+// moment it decides, and a broken stream is itself a signal that the rider
+// went offline.
+service RiderService {
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+}
+
+message ConnectRequest {
+  oneof payload {
+    Hello hello = 1;
+    LocationUpdate location = 2;
+    OfferAnswer offer_answer = 3;
+  }
+}
+
+message ConnectResponse {
+  oneof payload {
+    Offer offer = 1;
+    OfferResult offer_result = 2;
+  }
+}
+
+// Must be the first message on a stream.
+message Hello {
+  string rider_id = 1;
+}
+
+message LocationUpdate {
+  geo.v1.LatLng position = 1;
+  // Direction of travel: 0 = north, clockwise, in degrees.
+  float heading_degrees = 2;
+  float speed_mps = 3;
+  // Device time when the GPS fix was taken. Used to drop stale or
+  // out-of-order updates.
+  google.protobuf.Timestamp recorded_at = 4;
+}
+
+// The platform asks a rider to take an order. The rider must answer before
+// expires_at, otherwise the offer goes to the next rider.
+message Offer {
+  string offer_id = 1;
+  string order_id = 2;
+  geo.v1.LatLng pickup = 3;
+  geo.v1.LatLng drop = 4;
+  int32 pickup_eta_seconds = 5;
+  google.protobuf.Timestamp expires_at = 6;
+}
+
+message OfferAnswer {
+  string offer_id = 1;
+  bool accepted = 2;
+}
+
+// Accepting an offer is a request, not a guarantee: the order may have been
+// cancelled or the offer may have expired in the meantime.
+message OfferResult {
+  string offer_id = 1;
+  Outcome outcome = 2;
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_ASSIGNED = 1;
+    OUTCOME_EXPIRED = 2;
+    OUTCOME_CANCELLED = 3;
+  }
+}

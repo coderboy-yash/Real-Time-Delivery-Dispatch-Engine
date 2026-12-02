@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package events.v1;
+
+import "geo/v1/geo.proto";
+import "google/protobuf/timestamp.proto";
+
+// Payloads of Kafka messages. Every event carries:
+//   - an event_id, so consumers can detect duplicates (Kafka delivers at
+//     least once, so the same event can arrive twice);
+//   - the region_id it belongs to, which is also the Kafka message key, so all
+//     events of one region go to the same partition and stay in order.
+
+// Topic: rider-locations
+message RiderLocationReported {
+  string event_id = 1;
+  string rider_id = 2;
+  string region_id = 3;
+  geo.v1.LatLng position = 4;
+  float heading_degrees = 5;
+  float speed_mps = 6;
+  // When the rider's device took the GPS fix.
+  google.protobuf.Timestamp recorded_at = 7;
+  // When the gateway received it.
+  google.protobuf.Timestamp received_at = 8;
+}
+
+// Topic: order-events
+message OrderCreated {
+  string event_id = 1;
+  string order_id = 2;
+  string region_id = 3;
+  geo.v1.LatLng pickup = 4;
+  geo.v1.LatLng drop = 5;
+  google.protobuf.Timestamp created_at = 6;
+}

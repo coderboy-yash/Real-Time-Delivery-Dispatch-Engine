@@ -1,0 +1,22 @@
+# Private planning notes — kept locally, never published.
+/requirement.txt
+/objective-and-approach.txt
+/execution-plan.txt
+/claude.log
+
+# Map data and routing tiles are downloaded/built by scripts, never committed.
+/data/
+/web/public/basemap/
+
+# Build output
+/bin/
+/web/dist/
+/web/node_modules/
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/

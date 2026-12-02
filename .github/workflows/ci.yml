@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go — proto, lint, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install buf
+        uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+
+      - name: Install protobuf generators (pinned)
+        run: make tools
+
+      - name: Proto lint + generated code is up to date
+        run: |
+          make proto
+          git diff --exit-code -- gen/ || {
+            echo "::error::gen/ is out of date. Run 'make proto' and commit."
+            exit 1
+          }
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.11.4
+
+      - name: Test (race detector on)
+        run: go test -race ./...

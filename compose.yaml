@@ -1,0 +1,118 @@
+# Local infrastructure for realtime-delivery-dispatch.
+#
+# Rules for this file:
+#   - Every container has a memory limit: the whole stack must fit on an
+#     8 GB laptop alongside the IDE and browser.
+#   - Every container has a health check, so `docker compose up --wait`
+#     only returns when everything is actually ready.
+#   - Host ports are published on 127.0.0.1 only, and use a 1xxxx range to
+#     avoid clashing with anything else already running on the machine.
+
+name: realtime-delivery-dispatch
+
+services:
+
+  # Orders, assignments, outbox, region epochs. The source of truth.
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dispatch
+      POSTGRES_PASSWORD: dispatch   # local development only
+      POSTGRES_DB: dispatch
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dispatch -d dispatch"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Live rider positions (geo index), rider leases, rate limits.
+  # Persistence is off on purpose: this data is short-lived and rebuilt from
+  # the next GPS pings. PostgreSQL holds everything that must survive.
+  # noeviction: if memory fills up, writes fail loudly instead of silently
+  # dropping keys such as rider leases.
+  valkey:
+    image: valkey/valkey:8.1-alpine
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 96mb
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "127.0.0.1:16379:6379"
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Event backbone. Single node in KRaft mode (no ZooKeeper): the same
+  # process acts as broker and controller.
+  # Two listeners:
+  #   INTERNAL kafka:9092      -> for other containers
+  #   EXTERNAL localhost:19092 -> for Go services running on the host
+  kafka:
+    image: apache/kafka:4.1.0
+    environment:
+      CLUSTER_ID: ohUpl955S5uecnxu6u3puw   # KRaft needs a base64 UUID
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # One broker, so internal topics can only have one copy.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Topics are created explicitly (partition count is a design decision,
+      # not something to get by accident from a typo).
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # Start consumer-group rebalances immediately (default waits 3s).
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    ports:
+      - "127.0.0.1:19092:19092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 15
+      start_period: 20s
+
+  # Road travel times. Our OWN instance with tiles built from OpenStreetMap
+  # by scripts/build-tiles.sh. Published on 8012 (not 8002) so it can never
+  # be confused with any other Valhalla on this machine.
+  valhalla:
+    image: ghcr.io/valhalla/valhalla@sha256:ed9f6e85c82ec7051b8ebf9f015f3afba745e831d709c6a4653998d681cc3021
+    command: ["valhalla_service", "/data/valhalla/valhalla.json", "2"]
+    ports:
+      - "127.0.0.1:8012:8002"
+    volumes:
+      - ./data/valhalla:/data/valhalla:ro
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8002/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  kafka-data:
