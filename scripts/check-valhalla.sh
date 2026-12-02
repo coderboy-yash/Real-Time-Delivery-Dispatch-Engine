@@ -19,7 +19,8 @@ curl -fsS "$URL/route" -H 'Content-Type: application/json' -d '{
 }' | python3 -c '
 import json, sys
 s = json.load(sys.stdin)["trip"]["summary"]
-print(f"    {s[\"length\"]:.1f} km, {s[\"time\"] / 60:.1f} min")
+km, minutes = s["length"], s["time"] / 60
+print(f"    {km:.1f} km, {minutes:.1f} min")
 '
 
 echo "==> Matrix: 2 riders x 2 pickups (seconds)"
@@ -39,7 +40,7 @@ names_src = ["Indiranagar", "Whitefield "]
 names_dst = ["Koramangala", "MG Road"]
 m = json.load(sys.stdin)["sources_to_targets"]
 for i, row in enumerate(m):
-    cells = ", ".join(f"{names_dst[j]} {c[\"time\"]}s" for j, c in enumerate(row))
+    cells = ", ".join(names_dst[j] + " " + str(c["time"]) + "s" for j, c in enumerate(row))
     print(f"    {names_src[i]} -> {cells}")
 '
 echo "==> Valhalla OK"

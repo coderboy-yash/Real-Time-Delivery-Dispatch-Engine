@@ -77,7 +77,7 @@ build: ## Build all Go services into bin/
 
 .PHONY: demo-api
 demo-api: ## Run the demo API on 127.0.0.1:8090
-	go run ./cmd/demo-api
+	DEMO_MODE=true go run ./cmd/demo-api
 
 .PHONY: web
 web: ## Run the demo UI dev server on http://localhost:5173
@@ -90,6 +90,6 @@ web-install: ## Install UI dependencies
 .PHONY: demo
 demo: ## Run demo API and UI together (Ctrl+C stops both)
 	@trap 'kill 0' INT TERM; \
-	go run ./cmd/demo-api & \
+	DEMO_MODE=true go run ./cmd/demo-api & \
 	(cd web && npm run dev) & \
 	wait

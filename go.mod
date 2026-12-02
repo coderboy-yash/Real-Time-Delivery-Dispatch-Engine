@@ -3,6 +3,7 @@ module github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.15
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
