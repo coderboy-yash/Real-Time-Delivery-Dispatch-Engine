@@ -42,10 +42,10 @@ curl http://127.0.0.1:8080/v1/jobs/{id}
 # Cancel before pickup.
 curl -X POST http://127.0.0.1:8080/v1/jobs/{id}/cancel`;
 
-export function Developers() {
+/** Docs: the Rider Stream API (agent apps). */
+export function RiderStreamDocs() {
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-4xl space-y-5 px-6 py-6">
+    <div className="space-y-5">
         <section>
           <h2 className="text-lg font-semibold text-neutral-50">Integrate Dispatch Engine</h2>
           <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-neutral-400">
@@ -155,7 +155,6 @@ export function Developers() {
         <Panel title="Rider app in Go">
           <Code>{GO_EXAMPLE}</Code>
         </Panel>
-      </div>
     </div>
   );
 }

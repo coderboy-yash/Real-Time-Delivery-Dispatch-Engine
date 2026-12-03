@@ -14,6 +14,9 @@ export default defineConfig({
     proxy: {
       "/ws": { target: "ws://127.0.0.1:8090", ws: true },
       "/api": { target: "http://127.0.0.1:8090" },
+      // Partner Console and Docs call the public Jobs API directly, the way
+      // an integrating platform would.
+      "/v1": { target: "http://127.0.0.1:8080" },
     },
   },
 });
