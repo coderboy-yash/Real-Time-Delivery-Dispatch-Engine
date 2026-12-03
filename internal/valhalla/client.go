@@ -90,10 +90,34 @@ func (c *Client) Route(ctx context.Context, from, to geo.LatLng, costing string)
 // Unreachable marks a matrix cell with no road route.
 const Unreachable = -1
 
+// MaxMatrixPairs is Valhalla's limit on sources x targets per request
+// (service_limits.<costing>.max_matrix_location_pairs).
+const MaxMatrixPairs = 2500
+
 // Matrix returns road travel times in seconds from every source to every
 // target: result[i][j] = sources[i] -> targets[j], or Unreachable. One call
-// answers "how long would each of these riders take to reach the pickup?".
+// answers "how long would each of these riders take to reach each pickup?".
+// Large requests are split by sources to stay under MaxMatrixPairs.
 func (c *Client) Matrix(ctx context.Context, sources, targets []geo.LatLng, costing string) ([][]float64, error) {
+	if len(targets) == 0 {
+		return make([][]float64, len(sources)), nil
+	}
+	chunk := max(1, MaxMatrixPairs/len(targets))
+	if len(sources) <= chunk {
+		return c.matrix(ctx, sources, targets, costing)
+	}
+	out := make([][]float64, 0, len(sources))
+	for start := 0; start < len(sources); start += chunk {
+		part, err := c.matrix(ctx, sources[start:min(start+chunk, len(sources))], targets, costing)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, part...)
+	}
+	return out, nil
+}
+
+func (c *Client) matrix(ctx context.Context, sources, targets []geo.LatLng, costing string) ([][]float64, error) {
 	toLocs := func(ps []geo.LatLng) []location {
 		out := make([]location, len(ps))
 		for i, p := range ps {

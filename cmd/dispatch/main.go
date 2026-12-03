@@ -11,6 +11,8 @@
 //	VALHALLA_URL    default http://localhost:8012
 //	METRICS_ADDR    /metrics and /healthz (default 127.0.0.1:9104)
 //	OFFER_TTL       how long a rider has to answer (default 15s)
+//	MATCHING        batch (default: optimal over a short window) | greedy
+//	BATCH_WINDOW    how long batch matching collects jobs (default 2s)
 //	LOG_LEVEL       debug | info | warn | error (default info)
 package main
 
@@ -52,9 +54,14 @@ func mainErr() error {
 	valhallaURL := env.String("VALHALLA_URL", "http://localhost:8012")
 	metricsAddr := env.String("METRICS_ADDR", "127.0.0.1:9104")
 	offerTTL := env.Duration("OFFER_TTL", 15*time.Second)
+	strategy := env.String("MATCHING", dispatch.StrategyBatch)
+	batchWindow := env.Duration("BATCH_WINDOW", 2*time.Second)
 	levelName := env.String("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
 		return err
+	}
+	if strategy != dispatch.StrategyBatch && strategy != dispatch.StrategyGreedy {
+		return fmt.Errorf("MATCHING must be %q or %q, got %q", dispatch.StrategyBatch, dispatch.StrategyGreedy, strategy)
 	}
 	level, err := logging.ParseLevel(levelName)
 	if err != nil {
@@ -80,7 +87,7 @@ func mainErr() error {
 	store := jobs.NewStore(pool)
 	riders := dispatch.NewRiders(vk)
 	engine := dispatch.New(store, riders, valhalla.New(valhallaURL, 3*time.Second), dispatch.NewRegistry(vk, id),
-		log, reg, dispatch.Options{InstanceID: id, OfferTTL: offerTTL})
+		log, reg, dispatch.Options{InstanceID: id, OfferTTL: offerTTL, Strategy: strategy, BatchWindow: batchWindow})
 	riderEvents := dispatch.NewRiderEvents(store, riders, log, reg, "dispatch")
 
 	// Two consumer groups (decision 0007):
@@ -105,7 +112,8 @@ func mainErr() error {
 		return fmt.Errorf("listen %s: %w", metricsAddr, err)
 	}
 	metricsServer := &http.Server{Handler: metrics.Handler(reg), ReadHeaderTimeout: 5 * time.Second}
-	log.Info("dispatch started", "metrics", metricsLn.Addr().String(), "offer_ttl", offerTTL.String())
+	log.Info("dispatch started", "metrics", metricsLn.Addr().String(), "offer_ttl", offerTTL.String(),
+		"matching", strategy, "batch_window", batchWindow.String())
 
 	return run.Run(ctx, log,
 		engine.Run,

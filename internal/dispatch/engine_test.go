@@ -28,18 +28,30 @@ var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 // straight-line distance. Positions match within 5 m: Valkey stores
 // coordinates as a geohash, so what comes back differs from what went in
 // by a few millimetres.
-type fakeRouter struct{ times map[geo.LatLng]float64 }
+type fakeRouter struct {
+	times map[geo.LatLng]float64    // rider -> seconds to any pickup
+	pairs map[[2]geo.LatLng]float64 // (rider, pickup) -> seconds, if set
+}
 
-func (f *fakeRouter) Matrix(_ context.Context, sources, _ []geo.LatLng, _ string) ([][]float64, error) {
+func (f *fakeRouter) Matrix(_ context.Context, sources, targets []geo.LatLng, _ string) ([][]float64, error) {
+	near := func(a, b geo.LatLng) bool { return geo.DistanceMeters(a, b) < 5 }
 	out := make([][]float64, len(sources))
 	for i, s := range sources {
-		t := 600.0
-		for p, secs := range f.times {
-			if geo.DistanceMeters(p, s) < 5 {
-				t = secs
+		out[i] = make([]float64, len(targets))
+		for j, tg := range targets {
+			t := 600.0
+			for p, secs := range f.times {
+				if near(p, s) {
+					t = secs
+				}
 			}
+			for k, secs := range f.pairs {
+				if near(k[0], s) && near(k[1], tg) {
+					t = secs
+				}
+			}
+			out[i][j] = t
 		}
-		out[i] = []float64{t}
 	}
 	return out, nil
 }
@@ -201,7 +213,8 @@ var (
 
 func TestEngine(t *testing.T) {
 	router := &fakeRouter{times: map[geo.LatLng]float64{near: 900, far: 120}}
-	e := setup(t, router, Options{OfferTTL: 400 * time.Millisecond})
+	// These cases check one job at a time, so offers must go out at once.
+	e := setup(t, router, Options{OfferTTL: 400 * time.Millisecond, Strategy: StrategyGreedy})
 	ev := 0
 	eventID := func() string { ev++; return fmt.Sprintf("ev-%d", ev) }
 
@@ -359,4 +372,44 @@ func TestEngine(t *testing.T) {
 			t.Error("new owner B should be working on the job")
 		}
 	})
+}
+
+// Two jobs at once where "each job takes its own fastest rider" is wrong:
+//
+//	           pickup A   pickup B
+//	rider R1      60 s      100 s
+//	rider R2     120 s      900 s
+//
+// Greedy (A first): A takes R1, B is left with R2 -> 60 + 900 = 960 s.
+// Optimal: A gets R2, B gets R1 -> 120 + 100 = 220 s. Batch must find it.
+func TestBatchMatchingBeatsGreedy(t *testing.T) {
+	pickupA := geo.LatLng{Lat: 12.9716, Lng: 77.6412}
+	pickupB := geo.LatLng{Lat: 12.9760, Lng: 77.6450}
+	r1 := geo.LatLng{Lat: 12.9730, Lng: 77.6425}
+	r2 := geo.LatLng{Lat: 12.9705, Lng: 77.6400}
+	router := &fakeRouter{pairs: map[[2]geo.LatLng]float64{
+		{r1, pickupA}: 60, {r1, pickupB}: 100,
+		{r2, pickupA}: 120, {r2, pickupB}: 900,
+	}}
+	e := setup(t, router, Options{OfferTTL: time.Minute, Strategy: StrategyBatch, BatchWindow: 150 * time.Millisecond})
+	e.placeRider(t, "R1", r1)
+	e.placeRider(t, "R2", r2)
+
+	jobA := e.newJob(t, pickupA) // A arrives first: greedy would give it R1
+	jobB := e.newJob(t, pickupB)
+
+	deadline := time.Now().Add(5 * time.Second)
+	var offers []jobs.Offer
+	for len(offers) < 2 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		offers, _ = e.store.PendingOffers(e.ctx, allPartitions)
+	}
+	got := map[string]string{}
+	for _, o := range offers {
+		got[o.JobID] = o.RiderID
+	}
+	if got[jobA.ID] != "R2" || got[jobB.ID] != "R1" {
+		t.Fatalf("batch gave A->%s, B->%s; want A->R2, B->R1 (220 s total instead of greedy's 960 s)",
+			got[jobA.ID], got[jobB.ID])
+	}
 }

@@ -40,6 +40,10 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/run"
 )
 
+// maxHealthyLag: more unprocessed location events than this (~10 s of
+// traffic at 1,000 riders) marks the location service unhealthy.
+const maxHealthyLag = 3_000
+
 // version is set at build time: go build -ldflags "-X main.version=..."
 var version = "dev"
 
@@ -187,7 +191,22 @@ func mainErr() error {
 				return nil
 			}},
 			{Name: "Gateway", Role: "Rider Stream API (gRPC)", Check: demoapi.TCPCheck(gatewayAddr)},
-			{Name: "Location service", Role: "Kafka -> live rider index", Check: demoapi.HTTPCheck(locationMetrics)},
+			{Name: "Location service", Role: "Kafka -> live rider index", Check: func(ctx context.Context) error {
+				if err := demoapi.HTTPCheck(locationMetrics)(ctx); err != nil {
+					return err
+				}
+				// "Process is up" isn't enough: a consumer can be alive but
+				// stuck (seen when Kafka's group coordinator failed). A
+				// growing backlog is the real symptom.
+				lags, err := admin.Lag(ctx, "location")
+				if err != nil {
+					return err
+				}
+				if l, ok := lags["location"]; ok && l.Lag.Total() > maxHealthyLag {
+					return fmt.Errorf("falling behind: %d events not yet processed", l.Lag.Total())
+				}
+				return nil
+			}},
 			{Name: "Kafka", Role: "Event backbone", Check: func(ctx context.Context) error { return kc.Ping(ctx) }},
 			{Name: "Valkey", Role: "Live positions, geo index", Check: func(ctx context.Context) error {
 				return vk.Do(ctx, vk.B().Ping().Build()).Error()

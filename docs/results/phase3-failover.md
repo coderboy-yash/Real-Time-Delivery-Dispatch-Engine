@@ -46,3 +46,31 @@ Checked in PostgreSQL after 3 kills/pauses and 108 jobs:
 The single `UNASSIGNED` job in the database is the first Phase 2 smoke-test
 job, created before any dispatch instance existed; on first start it was
 already past the 5-minute give-up window.
+
+## Incidents found while running Phase 3 (unplanned, and what changed)
+
+**1. Valhalla OOM-killed.** A 40 × 15 travel-time matrix on 4 worker
+threads pushed Valhalla past its 512 MB container limit. Dispatch kept
+assigning jobs on straight-line estimates (6 "degraded" rankings across
+the instances) until it was back. → Valhalla now has 1 GB; all
+infrastructure containers got `restart: unless-stopped`.
+
+**2. All infrastructure restarted under live traffic.** Applying the
+restart policy recreated PostgreSQL, Valkey and Kafka while every service
+was running. All 8 service processes survived without restarting;
+362 of 96,060 GPS pings (0.4 %) were dropped while Kafka was down (by
+design — a ping is stale in seconds); Valkey lost all rider state, yet
+**no rider got two active jobs** (the database constraint held).
+
+**3. Location service silently stuck.** ~5 minutes later Kafka's group
+coordinator failed internally (`Histogram recorded value cannot be
+negative` — most likely the Docker VM clock jumping under load; not
+proven) and kept the `location` group rebalancing. The process stayed up
+and its health check said *healthy* while it processed nothing; online
+riders fell to 0. Restarting Kafka and the service recovered it
+(200 riders back, backlog drained). Changes:
+- location's consumer session timeout 45 s → **10 s** (a dead member no
+  longer blocks the group for 45 s);
+- the console's health check for the location service now fails when the
+  **backlog** grows (> 3,000 events), not only when the process is down —
+  "running" is not the same as "working".

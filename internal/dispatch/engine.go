@@ -18,6 +18,7 @@ import (
 	riderv1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/rider/v1"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/matching"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -35,7 +36,18 @@ type Options struct {
 	RetryEvery  time.Duration // when nobody was found (3s)
 	GiveUpAfter time.Duration // job becomes UNASSIGNED (5 min)
 	FallbackMps float64       // straight-line speed if Valhalla is down (6 m/s)
+	// Strategy: "batch" (default) collects jobs for BatchWindow and assigns
+	// them together optimally (Hungarian); "greedy" offers each job to its
+	// own fastest rider at once (Phase 2). See decision 0008.
+	Strategy    string
+	BatchWindow time.Duration // 2s
 }
+
+// Matching strategies.
+const (
+	StrategyBatch  = "batch"
+	StrategyGreedy = "greedy"
+)
 
 func (o *Options) defaults() {
 	if o.InstanceID == "" {
@@ -58,6 +70,12 @@ func (o *Options) defaults() {
 	}
 	if o.FallbackMps == 0 {
 		o.FallbackMps = 6
+	}
+	if o.Strategy == "" {
+		o.Strategy = StrategyBatch
+	}
+	if o.BatchWindow == 0 {
+		o.BatchWindow = 2 * time.Second
 	}
 }
 
@@ -173,9 +191,11 @@ func (e *Engine) Handle(ctx context.Context, ev Event) error {
 // Run processes events until ctx is cancelled.
 func (e *Engine) Run(ctx context.Context) error {
 	defer close(e.stopped)
-	e.event(ctx, "started", "instance started, waiting for partitions")
+	e.event(ctx, "started", fmt.Sprintf("instance started (%s matching), waiting for partitions", e.opts.Strategy))
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	batch := time.NewTicker(e.opts.BatchWindow)
+	defer batch.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -185,6 +205,10 @@ func (e *Engine) Run(ctx context.Context) error {
 		case <-tick.C:
 			e.retryDue(ctx)
 			e.heartbeat(ctx)
+		case <-batch.C:
+			if e.opts.Strategy == StrategyBatch {
+				e.matchBatch(ctx)
+			}
 		}
 	}
 }
@@ -337,6 +361,15 @@ func (e *Engine) onJobCreated(ctx context.Context, ev JobCreated) error {
 	p := &pending{job: job, declined: map[string]bool{}}
 	e.pending[job.ID] = p
 	e.m.jobsReceived.Inc()
+	return e.matchOrQueue(ctx, p)
+}
+
+// matchOrQueue matches now (greedy) or leaves the job for the next batch.
+func (e *Engine) matchOrQueue(ctx context.Context, p *pending) error {
+	if e.opts.Strategy == StrategyBatch {
+		p.nextTry = time.Time{} // due in the next batch
+		return nil
+	}
 	return e.match(ctx, p)
 }
 
@@ -380,7 +413,7 @@ func (e *Engine) onResolved(ctx context.Context, ev OfferResolved) error {
 		p.offer = nil
 		p.declined[ev.RiderID] = true
 		p.job.Status = jobs.Searching
-		return e.match(ctx, p) // straight to the next rider
+		return e.matchOrQueue(ctx, p) // on to the next rider
 	case jobs.AnswerTooLate:
 	}
 	return nil
@@ -410,7 +443,7 @@ func (e *Engine) onExpired(ctx context.Context, ev offerExpired) error {
 	p.offer = nil
 	p.declined[offer.RiderID] = true
 	p.job.Status = jobs.Searching
-	return e.match(ctx, p)
+	return e.matchOrQueue(ctx, p)
 }
 
 // retryDue retries jobs whose wait has passed, and gives up on old ones.
@@ -435,6 +468,9 @@ func (e *Engine) retryDue(ctx context.Context) {
 			}
 			delete(e.pending, id)
 			continue
+		}
+		if e.opts.Strategy == StrategyBatch {
+			continue // picked up by the next batch
 		}
 		if err := e.match(ctx, p); err != nil {
 			e.log.Warn("match failed, will retry", "job_id", id, "error", err)
@@ -510,6 +546,162 @@ func (e *Engine) match(ctx context.Context, p *pending) error {
 		return nil
 	}
 	p.nextTry = e.now().Add(e.opts.RetryEvery) // everyone was taken; try again soon
+	return nil
+}
+
+// matchBatch assigns every waiting job in one go: gather each job's
+// candidate riders, get ALL their road times to ALL pickups in one matrix
+// call, and solve for the lowest total pickup time (Hungarian algorithm).
+// A rider can be a candidate for several jobs; the solver gives each rider
+// to at most one.
+func (e *Engine) matchBatch(ctx context.Context) {
+	now := e.now()
+	var due []*pending
+	for _, p := range e.pending {
+		if _, owned := e.owned[p.job.Partition]; owned && p.offer == nil && !now.Before(p.nextTry) {
+			due = append(due, p)
+		}
+	}
+	if len(due) == 0 {
+		return
+	}
+	sort.Slice(due, func(i, j int) bool { return due[i].job.CreatedAt.Before(due[j].job.CreatedAt) })
+	start := time.Now()
+
+	// 1. Candidates per job (widening the radius for jobs with nobody close).
+	var riders []Candidate
+	index := map[string]int{}
+	allowed := make([]map[int]bool, len(due))
+	for i, p := range due {
+		cs, err := e.nearby(ctx, p)
+		if err != nil {
+			e.log.Warn("batch: candidate search failed", "job_id", p.job.ID, "error", err)
+		}
+		allowed[i] = map[int]bool{}
+		for _, c := range cs {
+			k, ok := index[c.ID]
+			if !ok {
+				k = len(riders)
+				index[c.ID] = k
+				riders = append(riders, c)
+			}
+			allowed[i][k] = true
+		}
+		if len(cs) == 0 {
+			p.nextTry = now.Add(e.opts.RetryEvery)
+		}
+	}
+	if len(riders) == 0 {
+		return
+	}
+
+	// 2. One matrix: every candidate rider -> every pickup.
+	sources := make([]geo.LatLng, len(riders))
+	for k, r := range riders {
+		sources[k] = r.Pos
+	}
+	pickups := make([]geo.LatLng, len(due))
+	for i, p := range due {
+		pickups[i] = p.job.Pickup
+	}
+	mctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	times, err := e.router.Matrix(mctx, sources, pickups, valhalla.CostingMotorcycle)
+	cancel()
+	if err != nil {
+		e.m.degraded.Inc()
+		e.log.Warn("valhalla matrix failed; batch uses straight-line estimates", "error", err)
+	}
+	cost := make([][]float64, len(due))
+	for i := range due {
+		cost[i] = make([]float64, len(riders))
+		for k := range riders {
+			switch {
+			case !allowed[i][k]:
+				cost[i][k] = matching.Forbidden
+			case err != nil:
+				cost[i][k] = geo.DistanceMeters(riders[k].Pos, pickups[i]) / e.opts.FallbackMps
+			case times[k][i] == valhalla.Unreachable:
+				cost[i][k] = matching.Forbidden
+			default:
+				cost[i][k] = times[k][i]
+			}
+		}
+	}
+
+	// 3. Solve, then offer.
+	assign := matching.Optimal(cost)
+	total, matched := matching.Total(cost, assign)
+	e.m.batchJobs.Observe(float64(len(due)))
+	e.m.matchSeconds.Observe(time.Since(start).Seconds())
+	for i, k := range assign {
+		p := due[i]
+		if k == matching.Unassigned {
+			if p.nextTry.Before(now) {
+				p.nextTry = now.Add(e.opts.RetryEvery)
+			}
+			continue
+		}
+		c := riders[k]
+		c.ETAS = cost[i][k]
+		if err := e.offerTo(ctx, p, c, len(allowed[i])); err != nil {
+			e.log.Warn("batch: offer failed", "job_id", p.job.ID, "error", err)
+		}
+	}
+	if len(due) > 1 {
+		e.log.Info("batch matched", "jobs", len(due), "riders", len(riders), "matched", matched,
+			"avg_pickup_eta_s", int(total/float64(max(1, matched))), "took_ms", time.Since(start).Milliseconds())
+	}
+}
+
+// nearby finds a job's candidates, widening the radius if nobody is close.
+func (e *Engine) nearby(ctx context.Context, p *pending) ([]Candidate, error) {
+	for {
+		cs, err := e.riders.Nearby(ctx, p.job.Pickup, e.opts.Radii[p.radius], e.opts.Candidates, p.declined)
+		if err != nil || len(cs) > 0 || p.radius == len(e.opts.Radii)-1 {
+			return cs, err
+		}
+		p.radius++
+	}
+}
+
+// offerTo reserves the rider and opens the offer (owner-only, fenced). If
+// the rider was taken meanwhile, the job simply waits for the next round.
+func (e *Engine) offerTo(ctx context.Context, p *pending, c Candidate, candidates int) error {
+	fence, ok := e.fence(p.job.Partition)
+	if !ok {
+		delete(e.pending, p.job.ID)
+		return nil
+	}
+	ok, err := e.riders.TryLease(ctx, c.ID, p.job.ID, e.opts.OfferTTL+5*time.Second)
+	if err != nil || !ok {
+		return err // someone else is offering this rider something
+	}
+	offer, err := e.store.OfferJob(ctx, fence, p.job.ID, c.ID, int(c.ETAS), e.opts.OfferTTL)
+	switch {
+	case errors.Is(err, jobs.ErrFenced):
+		_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
+		e.fenced(ctx, p.job.Partition, "offer job")
+		return nil
+	case errors.Is(err, jobs.ErrRiderBusy):
+		_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
+		return nil
+	case errors.Is(err, jobs.ErrConflict):
+		_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
+		delete(e.pending, p.job.ID)
+		return nil
+	case err != nil:
+		_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
+		return err
+	}
+	p.offer = &offer
+	p.job.Status = jobs.Offered
+	e.m.offers.WithLabelValues("sent").Inc()
+	_ = e.riders.SetState(ctx, c.ID, StateOffered)
+	e.sendOffer(ctx, offer, p.job)
+	e.scheduleExpiry(offer)
+	e.log.Info("job offered", "job_id", p.job.ID, "rider_id", c.ID, "pickup_eta_s", int(c.ETAS),
+		"straight_m", int(c.StraightM), "candidates", candidates, "partition", fence.Partition,
+		"epoch", fence.Epoch, "strategy", e.opts.Strategy)
 	return nil
 }
 
@@ -618,7 +810,7 @@ func short(id string) string {
 type engineMetrics struct {
 	jobsReceived, unassigned, degraded, fencedWrites prometheus.Counter
 	offers, rebalances                               *prometheus.CounterVec
-	matchSeconds                                     prometheus.Histogram
+	matchSeconds, batchJobs                          prometheus.Histogram
 	partitionsOwned                                  prometheus.Gauge
 }
 
@@ -635,7 +827,9 @@ func newEngineMetrics(reg prometheus.Registerer) *engineMetrics {
 		matchSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dispatch_match_seconds",
 			Help: "Time to find, rank and offer a rider.", Buckets: prometheus.ExponentialBuckets(0.002, 2, 12)}),
 		partitionsOwned: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dispatch_partitions_owned", Help: "job-events partitions this instance owns."}),
+		batchJobs: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dispatch_batch_jobs",
+			Help: "Jobs solved together per batch.", Buckets: []float64{1, 2, 3, 5, 8, 13, 21, 34, 55}}),
 	}
-	reg.MustRegister(m.jobsReceived, m.unassigned, m.degraded, m.fencedWrites, m.offers, m.rebalances, m.matchSeconds, m.partitionsOwned)
+	reg.MustRegister(m.jobsReceived, m.unassigned, m.degraded, m.fencedWrites, m.offers, m.rebalances, m.matchSeconds, m.partitionsOwned, m.batchJobs)
 	return m
 }

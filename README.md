@@ -10,10 +10,10 @@ It tracks thousands of riders streaming GPS, matches orders to riders by real
 road travel time, and is built to keep working when parts of it fail: no lost
 orders and no rider assigned twice, even when servers crash.
 
-> **Status:** Phase 3 — three dispatch instances share the city. Kill one
-> from the console and its zones move to the others within ~10 s with no
-> job lost; pause one and its stale writes are refused (fencing). Next:
-> batched optimal matching (Hungarian algorithm).
+> **Status:** Phase 3 complete — three dispatch instances share the city
+> with failover (~10 s) and fencing; jobs are matched in 2 s batches with
+> the Hungarian algorithm (11 % lower pickup time at a lunch-rush hotspot,
+> 8 % more jobs served city-wide vs greedy, measured).
 
 ## Run it locally
 
@@ -66,8 +66,13 @@ Every major design choice has a short note in [docs/decisions/](docs/decisions/)
   instance that was paused can never make a stale assignment.
 - Rider answers are keyed by rider, so a stateless consumer group applies
   them and tells the zone's owner through the outbox.
-- Details: [0007](docs/decisions/0007-distributed-dispatch.md) ·
-  measured: [phase3-failover](docs/results/phase3-failover.md).
+- **Batched optimal matching:** each instance collects jobs for 2 s and
+  assigns them together with the Hungarian algorithm (written from
+  scratch, checked against brute force) on real road travel times.
+- Details: [0007](docs/decisions/0007-distributed-dispatch.md),
+  [0008](docs/decisions/0008-batched-matching.md) · measured:
+  [failover](docs/results/phase3-failover.md),
+  [matching](docs/results/phase3-matching.md).
 
 ### Phase 2: assigning jobs
 

@@ -7,6 +7,8 @@
 #     only returns when everything is actually ready.
 #   - Host ports are published on 127.0.0.1 only, and use a 1xxxx range to
 #     avoid clashing with anything else already running on the machine.
+#   - Long-running services restart if they crash (as an orchestrator would);
+#     the services built on them are written to ride out the gap.
 
 name: realtime-delivery-dispatch
 
@@ -24,6 +26,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     mem_limit: 512m
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dispatch -d dispatch"]
       interval: 5s
@@ -50,6 +53,7 @@ services:
     ports:
       - "127.0.0.1:16379:6379"
     mem_limit: 128m
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -89,6 +93,7 @@ services:
     volumes:
       - kafka-data:/var/lib/kafka/data
     mem_limit: 768m
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
@@ -129,7 +134,10 @@ services:
       - "127.0.0.1:8012:8002"
     volumes:
       - ./data/valhalla:/data/valhalla:ro
-    mem_limit: 512m
+    # 512 MB was enough for single routes but was OOM-killed by a 40 x 15
+    # travel-time matrix on 4 worker threads (found in Phase 3).
+    mem_limit: 1g
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8002/status"]
       interval: 5s

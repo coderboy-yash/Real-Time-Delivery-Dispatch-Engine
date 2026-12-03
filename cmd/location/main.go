@@ -77,6 +77,10 @@ func mainErr() error {
 		// Pause rebalances while a batch is in progress, so a batch is
 		// always committed by the instance that processed it.
 		kgo.BlockRebalanceOnPoll(),
+		// A dead instance's partitions move after 10 s instead of Kafka's
+		// default 45 s (found when a stuck member blocked the group).
+		kgo.SessionTimeout(10*time.Second),
+		kgo.HeartbeatInterval(time.Second),
 	)
 	if err != nil {
 		return err
