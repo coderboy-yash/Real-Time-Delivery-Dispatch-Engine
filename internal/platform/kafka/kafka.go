@@ -17,6 +17,20 @@ const (
 	TopicRiderEvents    = "rider-events"    // key: rider_id
 )
 
+// JobEventsPartitions is the partition count of job-events (compose.yaml).
+// Dispatch ownership is per partition, and each job stores its partition.
+const JobEventsPartitions = 12
+
+// keyPartitioner hashes record keys exactly as the producer does (Kafka's
+// murmur2), so a key's partition can be known before anything is sent.
+var keyPartitioner = kgo.StickyKeyPartitioner(nil)
+
+// PartitionFor returns the partition a record with this key goes to.
+func PartitionFor(topic, key string, partitions int) int32 {
+	tp := keyPartitioner.ForTopic(topic)
+	return int32(tp.Partition(&kgo.Record{Topic: topic, Key: []byte(key)}, partitions))
+}
+
 // Brokers splits a comma-separated broker list ("localhost:19092,...").
 func Brokers(s string) []string {
 	var out []string

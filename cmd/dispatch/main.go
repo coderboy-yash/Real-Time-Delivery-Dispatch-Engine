@@ -1,7 +1,10 @@
 // Command dispatch matches jobs to riders and follows each trip to delivery.
+// Run several: each owns some zones of the city (Kafka partitions of
+// job-events); if one dies, the others take its zones over.
 //
 // Settings (environment variables):
 //
+//	DISPATCH_ID     this instance's name (default dispatch-<pid>)
 //	POSTGRES_DSN    default postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable
 //	KAFKA_BROKERS   default localhost:19092
 //	VALKEY_ADDR     default localhost:16379
@@ -42,6 +45,7 @@ func main() {
 
 func mainErr() error {
 	env := config.FromOS()
+	id := env.String("DISPATCH_ID", fmt.Sprintf("dispatch-%d", os.Getpid()))
 	dsn := env.String("POSTGRES_DSN", "postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable")
 	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
 	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
@@ -56,7 +60,7 @@ func mainErr() error {
 	if err != nil {
 		return err
 	}
-	log := logging.New(os.Stdout, "dispatch", level)
+	log := logging.New(os.Stdout, "dispatch", level).With("instance", id)
 
 	ctx, stop := run.SignalContext(context.Background())
 	defer stop()
@@ -71,23 +75,30 @@ func mainErr() error {
 		return fmt.Errorf("valkey: %w", err)
 	}
 	defer vk.Close()
-	consumerClient, err := kafka.NewConsumer(brokers, "dispatch",
-		[]string{kafka.TopicJobEvents, kafka.TopicRiderEvents}, kgo.BlockRebalanceOnPoll())
+
+	reg := metrics.NewRegistry()
+	store := jobs.NewStore(pool)
+	riders := dispatch.NewRiders(vk)
+	engine := dispatch.New(store, riders, valhalla.New(valhallaURL, 3*time.Second), dispatch.NewRegistry(vk, id),
+		log, reg, dispatch.Options{InstanceID: id, OfferTTL: offerTTL})
+	riderEvents := dispatch.NewRiderEvents(store, riders, log, reg, "dispatch")
+
+	// Two consumer groups (decision 0007):
+	//   dispatch        job-events, partitions = zones this instance owns
+	//   dispatch-riders rider-events, stateless, shared by all instances
+	ownerClient, err := kafka.NewConsumer(brokers, "dispatch", []string{kafka.TopicJobEvents}, dispatch.OwnerOptions(engine)...)
 	if err != nil {
 		return err
 	}
-	defer consumerClient.Close()
-	if err := kafka.Ping(ctx, consumerClient); err != nil {
+	defer ownerClient.Close()
+	riderClient, err := kafka.NewConsumer(brokers, "dispatch-riders", []string{kafka.TopicRiderEvents}, kgo.BlockRebalanceOnPoll())
+	if err != nil {
 		return err
 	}
-
-	reg := metrics.NewRegistry()
-	engine := dispatch.New(jobs.NewStore(pool), dispatch.NewRiders(vk), valhalla.New(valhallaURL, 3*time.Second),
-		log, reg, dispatch.Options{OfferTTL: offerTTL})
-	if err := engine.Recover(ctx); err != nil {
+	defer riderClient.Close()
+	if err := kafka.Ping(ctx, ownerClient); err != nil {
 		return err
 	}
-	consumer := dispatch.NewConsumer(consumerClient, engine, log)
 
 	metricsLn, err := net.Listen("tcp", metricsAddr)
 	if err != nil {
@@ -96,5 +107,10 @@ func mainErr() error {
 	metricsServer := &http.Server{Handler: metrics.Handler(reg), ReadHeaderTimeout: 5 * time.Second}
 	log.Info("dispatch started", "metrics", metricsLn.Addr().String(), "offer_ttl", offerTTL.String())
 
-	return run.Run(ctx, log, engine.Run, consumer.Run, run.HTTPServer(metricsServer, metricsLn, 5*time.Second))
+	return run.Run(ctx, log,
+		engine.Run,
+		dispatch.NewJobEventsConsumer(ownerClient, engine, log).Run,
+		dispatch.NewRiderEventsConsumer(riderClient, riderEvents, log).Run,
+		run.HTTPServer(metricsServer, metricsLn, 5*time.Second),
+	)
 }

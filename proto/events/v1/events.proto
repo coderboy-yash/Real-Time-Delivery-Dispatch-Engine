@@ -44,11 +44,31 @@ message JobCancelled {
   google.protobuf.Timestamp cancelled_at = 4;
 }
 
+// A rider answered an offer for this job. Written by whichever instance
+// processed the rider's answer, so that the zone's owner learns about it
+// (rider events are keyed by rider, not zone — see decision 0007).
+message JobOfferAnswered {
+  string event_id = 1;
+  string job_id = 2;
+  string region_id = 3;
+  string offer_id = 4;
+  string rider_id = 5;
+  Outcome outcome = 6;
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_ASSIGNED = 1;
+    OUTCOME_DECLINED = 2;
+    OUTCOME_TOO_LATE = 3;
+  }
+}
+
 // Envelope for job-events: one topic, several event types.
 message JobEvent {
   oneof event {
     JobCreated created = 1;
     JobCancelled cancelled = 2;
+    JobOfferAnswered offer_answered = 3;
   }
 }
 

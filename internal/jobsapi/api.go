@@ -20,6 +20,7 @@ import (
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -157,6 +158,9 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		Pickup:         pickup,
 		Drop:           drop,
 		RegionID:       string(region),
+		// Which dispatch instance owns this job: the job-events partition
+		// of its zone (docs/decisions/0007).
+		Partition: kafka.PartitionFor(kafka.TopicJobEvents, string(region), kafka.JobEventsPartitions),
 	}
 	// The road route is nice to have (distance, ETA, drawing it on a map),
 	// not essential: if Valhalla is down the job is still created.

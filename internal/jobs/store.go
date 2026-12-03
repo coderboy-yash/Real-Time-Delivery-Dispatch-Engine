@@ -29,7 +29,17 @@ var (
 	ErrConflict  = errors.New("jobs: status changed concurrently") // conditional update matched nothing
 	ErrRiderBusy = errors.New("jobs: rider already has an open offer or active job")
 	ErrDuplicate = errors.New("jobs: event already processed")
+	// ErrFenced: an owner-only write was refused because another instance
+	// now owns the job's partition (the caller's epoch is stale).
+	ErrFenced = errors.New("jobs: write refused: partition now owned by another instance (stale epoch)")
 )
+
+// Fence proves the caller owns a partition: the epoch it was given when the
+// partition was assigned to it (see AcquirePartition and decision 0007).
+type Fence struct {
+	Partition int32
+	Epoch     int64
+}
 
 // Job is one pickup -> drop task.
 type Job struct {
@@ -38,6 +48,7 @@ type Job struct {
 	Status         Status
 	Pickup, Drop   geo.LatLng
 	RegionID       string
+	Partition      int32
 	RoutePolyline  string
 	RouteDistanceM int
 	RouteDurationS int
@@ -80,7 +91,7 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 // Pool exposes the pool (for the outbox publisher).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
-const jobColumns = `id, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id,
+const jobColumns = `id, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
 	coalesce(route_polyline, ''), coalesce(route_distance_m, 0), coalesce(route_duration_s, 0),
 	coalesce(rider_id, ''), coalesce(offer_id::text, ''), attempts, coalesce(pickup_eta_s, 0),
 	created_at, assigned_at, picked_up_at, finished_at, updated_at`
@@ -89,7 +100,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var status string
 	err := row.Scan(&j.ID, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
-		&j.RegionID, &j.RoutePolyline, &j.RouteDistanceM, &j.RouteDurationS, &j.RiderID, &j.OfferID,
+		&j.RegionID, &j.Partition, &j.RoutePolyline, &j.RouteDistanceM, &j.RouteDurationS, &j.RiderID, &j.OfferID,
 		&j.Attempts, &j.PickupETAS, &j.CreatedAt, &j.AssignedAt, &j.PickedUpAt, &j.FinishedAt, &j.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -104,6 +115,7 @@ type NewJob struct {
 	Source         string
 	Pickup, Drop   geo.LatLng
 	RegionID       string
+	Partition      int32 // job-events partition of RegionID (kafka.PartitionFor)
 	RoutePolyline  string
 	RouteDistanceM int
 	RouteDurationS int
@@ -117,11 +129,11 @@ func (s *Store) CreateJob(ctx context.Context, in NewJob) (job Job, created bool
 		id := uuid.Must(uuid.NewV7()).String()
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO jobs (id, idempotency_key, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng,
-			                  region_id, route_polyline, route_distance_m, route_duration_s)
-			VALUES ($1, nullif($2, ''), $3, 'SEARCHING', $4, $5, $6, $7, $8, nullif($9, ''), nullif($10, 0), nullif($11, 0))
+			                  region_id, partition, route_polyline, route_distance_m, route_duration_s)
+			VALUES ($1, nullif($2, ''), $3, 'SEARCHING', $4, $5, $6, $7, $8, $9, nullif($10, ''), nullif($11, 0), nullif($12, 0))
 			ON CONFLICT (idempotency_key) DO NOTHING`,
 			id, in.IdempotencyKey, in.Source, in.Pickup.Lat, in.Pickup.Lng, in.Drop.Lat, in.Drop.Lng,
-			in.RegionID, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS)
+			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS)
 		if err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}
@@ -173,10 +185,68 @@ func (s *Store) History(ctx context.Context, id string) ([]HistoryEntry, error) 
 	})
 }
 
-// OpenJobs returns jobs dispatch still has to work on (SEARCHING, OFFERED):
-// used to recover after a restart.
-func (s *Store) OpenJobs(ctx context.Context) ([]Job, error) {
-	return s.listJobs(ctx, `SELECT `+jobColumns+` FROM jobs WHERE status IN ('SEARCHING', 'OFFERED') ORDER BY created_at`)
+// OpenJobs returns the jobs dispatch still has to work on (SEARCHING,
+// OFFERED) in the given partitions: what an instance loads when it is
+// given those partitions.
+func (s *Store) OpenJobs(ctx context.Context, partitions []int32) ([]Job, error) {
+	return s.listJobs(ctx, `SELECT `+jobColumns+` FROM jobs
+		WHERE status IN ('SEARCHING', 'OFFERED') AND partition = ANY($1) ORDER BY created_at`, partitions)
+}
+
+// DeclinedRiders returns riders who already declined, ignored or lost an
+// offer for this job: they are not asked again.
+func (s *Store) DeclinedRiders(ctx context.Context, jobID string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT rider_id FROM offers
+		WHERE job_id = $1 AND status IN ('REJECTED', 'EXPIRED', 'WITHDRAWN')`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// AcquirePartition records that owner now owns a partition and returns its
+// new epoch (one higher than any before). Called when Kafka assigns the
+// partition; the epoch is then presented on every owner-only write.
+func (s *Store) AcquirePartition(ctx context.Context, partition int32, owner string) (int64, error) {
+	var epoch int64
+	err := s.pool.QueryRow(ctx, `INSERT INTO partition_epochs (partition, epoch, owner) VALUES ($1, 1, $2)
+		ON CONFLICT (partition) DO UPDATE SET epoch = partition_epochs.epoch + 1, owner = EXCLUDED.owner, acquired_at = now()
+		RETURNING epoch`, partition, owner).Scan(&epoch)
+	return epoch, err
+}
+
+// checkFence refuses the transaction if the caller's epoch is stale.
+// FOR SHARE makes it race-free: a new owner's epoch bump (an UPDATE) waits
+// for this transaction to finish, and any later write sees the new epoch.
+func checkFence(ctx context.Context, tx pgx.Tx, f Fence) error {
+	var current int64
+	err := tx.QueryRow(ctx, `SELECT epoch FROM partition_epochs WHERE partition = $1 FOR SHARE`, f.Partition).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && current != f.Epoch) {
+		return ErrFenced
+	}
+	return err
+}
+
+// BackfillPartitions sets the partition of jobs created before partitions
+// were stored (one-off, at service start).
+func (s *Store) BackfillPartitions(ctx context.Context, partitionOf func(regionID string) int32) (int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT region_id FROM jobs WHERE partition = -1`)
+	if err != nil {
+		return 0, err
+	}
+	regions, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range regions {
+		tag, err := s.pool.Exec(ctx, `UPDATE jobs SET partition = $2 WHERE region_id = $1 AND partition = -1`, r, partitionOf(r))
+		if err != nil {
+			return n, err
+		}
+		n += int(tag.RowsAffected())
+	}
+	return n, nil
 }
 
 // RecentJobs returns open jobs plus jobs that finished after `since`, for
@@ -195,10 +265,12 @@ func (s *Store) listJobs(ctx context.Context, sql string, args ...any) ([]Job, e
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Job, error) { return scanJob(r) })
 }
 
-// PendingOffers returns every open offer (to re-arm timers after a restart).
-func (s *Store) PendingOffers(ctx context.Context) ([]Offer, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, job_id, rider_id, status, coalesce(pickup_eta_s, 0), expires_at
-		FROM offers WHERE status = 'PENDING'`)
+// PendingOffers returns the open offers for jobs in the given partitions
+// (to re-arm their timers when an instance takes the partitions over).
+func (s *Store) PendingOffers(ctx context.Context, partitions []int32) ([]Offer, error) {
+	rows, err := s.pool.Query(ctx, `SELECT o.id, o.job_id, o.rider_id, o.status, coalesce(o.pickup_eta_s, 0), o.expires_at
+		FROM offers o JOIN jobs j ON j.id = o.job_id
+		WHERE o.status = 'PENDING' AND j.partition = ANY($1)`, partitions)
 	if err != nil {
 		return nil, err
 	}
@@ -209,11 +281,15 @@ func (s *Store) PendingOffers(ctx context.Context) ([]Offer, error) {
 }
 
 // OfferJob moves a SEARCHING job to OFFERED and opens an offer to riderID
-// that expires after ttl. ErrConflict if the job is no longer SEARCHING;
-// ErrRiderBusy if the rider already holds an open offer.
-func (s *Store) OfferJob(ctx context.Context, jobID, riderID string, etaS int, ttl time.Duration) (Offer, error) {
+// that expires after ttl. Owner-only: ErrFenced if fence is stale.
+// ErrConflict if the job is no longer SEARCHING; ErrRiderBusy if the rider
+// already holds an open offer.
+func (s *Store) OfferJob(ctx context.Context, fence Fence, jobID, riderID string, etaS int, ttl time.Duration) (Offer, error) {
 	offer := Offer{ID: uuid.Must(uuid.NewV7()).String(), JobID: jobID, RiderID: riderID, Status: "PENDING", PickupETAS: etaS}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkFence(ctx, tx, fence); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE jobs SET status = 'OFFERED', offer_id = $2, attempts = attempts + 1, updated_at = now()
 			WHERE id = $1 AND status = 'SEARCHING'`, jobID, offer.ID)
 		if err != nil {
@@ -272,7 +348,10 @@ func (s *Store) AnswerOffer(ctx context.Context, consumer, eventID, offerID, rid
 
 		if !accepted {
 			outcome = AnswerDeclined
-			return backToSearching(ctx, tx, offer, offer.RiderID+" declined")
+			if err := backToSearching(ctx, tx, offer, offer.RiderID+" declined"); err != nil {
+				return err
+			}
+			return notifyOwner(ctx, tx, offer, eventsv1.JobOfferAnswered_OUTCOME_DECLINED)
 		}
 
 		// Accept. A savepoint lets us survive the (should-never-happen)
@@ -294,7 +373,10 @@ func (s *Store) AnswerOffer(ctx context.Context, consumer, eventID, offerID, rid
 		switch {
 		case err == nil:
 			outcome = AnswerAssigned
-			return addHistory(ctx, tx, offer.JobID, Assigned, fmt.Sprintf("%s accepted · %s to pickup", offer.RiderID, minutes(offer.PickupETAS)))
+			if err := addHistory(ctx, tx, offer.JobID, Assigned, fmt.Sprintf("%s accepted · %s to pickup", offer.RiderID, minutes(offer.PickupETAS))); err != nil {
+				return err
+			}
+			return notifyOwner(ctx, tx, offer, eventsv1.JobOfferAnswered_OUTCOME_ASSIGNED)
 		case errors.Is(err, ErrConflict): // job was cancelled meanwhile
 			outcome = AnswerTooLate
 			_, err = tx.Exec(ctx, `UPDATE offers SET status = 'WITHDRAWN' WHERE id = $1`, offer.ID)
@@ -304,7 +386,10 @@ func (s *Store) AnswerOffer(ctx context.Context, consumer, eventID, offerID, rid
 			if _, err := tx.Exec(ctx, `UPDATE offers SET status = 'WITHDRAWN' WHERE id = $1`, offer.ID); err != nil {
 				return err
 			}
-			return backToSearching(ctx, tx, offer, offer.RiderID+" already has an active job (refused by database)")
+			if err := backToSearching(ctx, tx, offer, offer.RiderID+" already has an active job (refused by database)"); err != nil {
+				return err
+			}
+			return notifyOwner(ctx, tx, offer, eventsv1.JobOfferAnswered_OUTCOME_DECLINED)
 		default:
 			return err
 		}
@@ -313,9 +398,13 @@ func (s *Store) AnswerOffer(ctx context.Context, consumer, eventID, offerID, rid
 }
 
 // ExpireOffer closes an offer nobody answered in time and puts its job back
-// to SEARCHING. ok=false if the offer was already answered or closed.
-func (s *Store) ExpireOffer(ctx context.Context, offerID string) (offer Offer, ok bool, err error) {
+// to SEARCHING. Owner-only: ErrFenced if fence is stale. ok=false if the
+// offer was already answered or closed.
+func (s *Store) ExpireOffer(ctx context.Context, fence Fence, offerID string) (offer Offer, ok bool, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkFence(ctx, tx, fence); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `UPDATE offers SET status = 'EXPIRED' WHERE id = $1 AND status = 'PENDING'
 			RETURNING id, job_id, rider_id, status, coalesce(pickup_eta_s, 0), expires_at`, offerID).
 			Scan(&offer.ID, &offer.JobID, &offer.RiderID, &offer.Status, &offer.PickupETAS, &offer.ExpiresAt)
@@ -329,6 +418,20 @@ func (s *Store) ExpireOffer(ctx context.Context, offerID string) (offer Offer, o
 		return backToSearching(ctx, tx, offer, offer.RiderID+" did not answer in time")
 	})
 	return offer, ok, err
+}
+
+// notifyOwner tells the dispatch instance that owns the job's zone what
+// happened to its offer, via the outbox (in the caller's transaction).
+func notifyOwner(ctx context.Context, tx pgx.Tx, offer Offer, outcome eventsv1.JobOfferAnswered_Outcome) error {
+	var region string
+	if err := tx.QueryRow(ctx, `SELECT region_id FROM jobs WHERE id = $1`, offer.JobID).Scan(&region); err != nil {
+		return err
+	}
+	ev := &eventsv1.JobEvent{Event: &eventsv1.JobEvent_OfferAnswered{OfferAnswered: &eventsv1.JobOfferAnswered{
+		EventId: uuid.Must(uuid.NewV7()).String(), JobId: offer.JobID, RegionId: region,
+		OfferId: offer.ID, RiderId: offer.RiderID, Outcome: outcome,
+	}}}
+	return addOutbox(ctx, tx, kafka.TopicJobEvents, region, ev)
 }
 
 func backToSearching(ctx context.Context, tx pgx.Tx, offer Offer, why string) error {
@@ -417,8 +520,12 @@ func (s *Store) CancelJob(ctx context.Context, jobID string) (before Job, err er
 }
 
 // MarkUnassigned gives up on a job no rider could be found for.
-func (s *Store) MarkUnassigned(ctx context.Context, jobID, why string) error {
+// Owner-only: ErrFenced if fence is stale.
+func (s *Store) MarkUnassigned(ctx context.Context, fence Fence, jobID, why string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkFence(ctx, tx, fence); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE jobs SET status = 'UNASSIGNED', finished_at = now(), updated_at = now()
 			WHERE id = $1 AND status = 'SEARCHING'`, jobID)
 		if err != nil {

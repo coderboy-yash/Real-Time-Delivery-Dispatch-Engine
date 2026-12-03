@@ -79,6 +79,13 @@ func mainErr() error {
 
 	reg := metrics.NewRegistry()
 	store := jobs.NewStore(pool)
+	if n, err := store.BackfillPartitions(ctx, func(region string) int32 {
+		return kafka.PartitionFor(kafka.TopicJobEvents, region, kafka.JobEventsPartitions)
+	}); err != nil {
+		return fmt.Errorf("backfill partitions: %w", err)
+	} else if n > 0 {
+		log.Info("backfilled job partitions", "jobs", n)
+	}
 	api := jobsapi.New(store, valhalla.New(valhallaURL, 3*time.Second), log)
 	publisher := outbox.New(pool, producer, log, reg, 50*time.Millisecond)
 

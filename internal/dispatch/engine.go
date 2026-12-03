@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -26,16 +28,19 @@ type Matrixer interface {
 
 // Options tunes matching.
 type Options struct {
-	OfferTTL     time.Duration // how long a rider has to answer (15s)
-	Radii        []float64     // search radii in metres, widened in turn (3, 5, 8 km)
-	Candidates   int           // riders ranked by road ETA per attempt (8)
-	RetryEvery   time.Duration // when nobody was found (3s)
-	GiveUpAfter  time.Duration // job becomes UNASSIGNED (5 min)
-	FallbackMps  float64       // straight-line speed if Valhalla is down (6 m/s)
-	ConsumerName string        // for processed_events ("dispatch")
+	InstanceID  string        // this instance's name (fencing owner, console)
+	OfferTTL    time.Duration // how long a rider has to answer (15s)
+	Radii       []float64     // search radii in metres, widened in turn (3, 5, 8 km)
+	Candidates  int           // riders ranked by road ETA per attempt (8)
+	RetryEvery  time.Duration // when nobody was found (3s)
+	GiveUpAfter time.Duration // job becomes UNASSIGNED (5 min)
+	FallbackMps float64       // straight-line speed if Valhalla is down (6 m/s)
 }
 
 func (o *Options) defaults() {
+	if o.InstanceID == "" {
+		o.InstanceID = "dispatch"
+	}
 	if o.OfferTTL == 0 {
 		o.OfferTTL = 15 * time.Second
 	}
@@ -54,44 +59,53 @@ func (o *Options) defaults() {
 	if o.FallbackMps == 0 {
 		o.FallbackMps = 6
 	}
-	if o.ConsumerName == "" {
-		o.ConsumerName = "dispatch"
-	}
 }
 
 // Event is an input to the engine.
 type Event interface{ isEvent() }
 
-// JobCreated: a new job to match.
-type JobCreated struct{ JobID string }
+// PartitionsAssigned: Kafka gave this instance these job-events partitions.
+type PartitionsAssigned struct{ Partitions []int32 }
+
+// PartitionsRevoked: Kafka took these partitions away (Lost: without a
+// clean handover, e.g. our session expired while we were paused).
+type PartitionsRevoked struct {
+	Partitions []int32
+	Lost       bool
+}
+
+// JobCreated: a new job in one of our partitions.
+type JobCreated struct {
+	JobID     string
+	Partition int32
+}
 
 // JobCancelled: a job was cancelled by the platform.
 type JobCancelled struct{ JobID string }
 
-// OfferAnswered: a rider accepted or declined.
-type OfferAnswered struct {
-	EventID, RiderID, OfferID string
-	Accepted                  bool
-}
-
-// TripProgressed: the assigned rider reached a stage.
-type TripProgressed struct {
-	EventID, RiderID, JobID string
-	Stage                   jobs.TripStage
+// OfferResolved: a rider answered an offer for one of our jobs (the change
+// was already applied by whichever instance processed the answer).
+type OfferResolved struct {
+	JobID, OfferID, RiderID string
+	Outcome                 jobs.AnswerOutcome
 }
 
 type offerExpired struct{ offerID, jobID string }
 
-func (JobCreated) isEvent()     {}
-func (JobCancelled) isEvent()   {}
-func (OfferAnswered) isEvent()  {}
-func (TripProgressed) isEvent() {}
-func (offerExpired) isEvent()   {}
+type heartbeat struct{}
 
-// pending is a job dispatch is still working on.
+func (PartitionsAssigned) isEvent() {}
+func (PartitionsRevoked) isEvent()  {}
+func (JobCreated) isEvent()         {}
+func (JobCancelled) isEvent()       {}
+func (OfferResolved) isEvent()      {}
+func (offerExpired) isEvent()       {}
+func (heartbeat) isEvent()          {}
+
+// pending is a job this instance is still working on.
 type pending struct {
 	job      jobs.Job
-	declined map[string]bool // riders who declined or let the offer expire
+	declined map[string]bool // riders who declined or let an offer expire
 	radius   int             // index into Options.Radii
 	nextTry  time.Time
 	offer    *jobs.Offer // the open offer, if any
@@ -102,29 +116,38 @@ type request struct {
 	done chan error
 }
 
-// Engine runs matching in a single goroutine: every input — a new job, a
-// rider's answer, trip progress, an offer timing out, a retry tick — is
-// handled one at a time. No locks, and no two goroutines ever decide about
-// the same job at once. (Phase 3 runs one engine per zone.)
+// Engine owns some partitions of job-events — and therefore some zones of
+// the city — and matches their jobs. It runs in a single goroutine: every
+// input is handled one at a time, so there are no locks.
+//
+// Every owner-only database write carries the partition's epoch (a fencing
+// token). If another instance has since taken the partition over, the
+// write is refused and this instance drops the partition's work.
+// See docs/decisions/0007.
 type Engine struct {
-	store  *jobs.Store
-	riders *Riders
-	router Matrixer
-	log    *slog.Logger
-	opts   Options
-	now    func() time.Time
+	store    *jobs.Store
+	riders   *Riders
+	router   Matrixer
+	log      *slog.Logger
+	opts     Options
+	registry *Registry // optional: console view of instances and events
+	now      func() time.Time
 
 	inbox   chan request
+	stopped chan struct{}
+	owned   map[int32]int64 // partition -> epoch
 	pending map[string]*pending
 	m       *engineMetrics
 }
 
-// New returns an engine. Call Recover, then Run.
-func New(store *jobs.Store, riders *Riders, router Matrixer, log *slog.Logger, reg prometheus.Registerer, opts Options) *Engine {
+// New returns an engine. Run it, then feed it events with Handle.
+func New(store *jobs.Store, riders *Riders, router Matrixer, registry *Registry, log *slog.Logger, reg prometheus.Registerer, opts Options) *Engine {
 	opts.defaults()
 	return &Engine{
-		store: store, riders: riders, router: router, log: log, opts: opts, now: time.Now,
-		inbox: make(chan request), pending: make(map[string]*pending), m: newEngineMetrics(reg),
+		store: store, riders: riders, router: router, registry: registry, opts: opts, now: time.Now,
+		log:   log.With("instance", opts.InstanceID),
+		inbox: make(chan request), stopped: make(chan struct{}),
+		owned: make(map[int32]int64), pending: make(map[string]*pending), m: newEngineMetrics(reg),
 	}
 }
 
@@ -136,6 +159,8 @@ func (e *Engine) Handle(ctx context.Context, ev Event) error {
 	case e.inbox <- req:
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-e.stopped:
+		return errors.New("dispatch engine stopped")
 	}
 	select {
 	case err := <-req.done:
@@ -145,33 +170,10 @@ func (e *Engine) Handle(ctx context.Context, ev Event) error {
 	}
 }
 
-// Recover reloads unfinished work after a (re)start: every SEARCHING or
-// OFFERED job, and a timer for every open offer. Must run before Run.
-func (e *Engine) Recover(ctx context.Context) error {
-	open, err := e.store.OpenJobs(ctx)
-	if err != nil {
-		return fmt.Errorf("dispatch: recover jobs: %w", err)
-	}
-	for _, j := range open {
-		e.pending[j.ID] = &pending{job: j, declined: map[string]bool{}}
-	}
-	offers, err := e.store.PendingOffers(ctx)
-	if err != nil {
-		return fmt.Errorf("dispatch: recover offers: %w", err)
-	}
-	for _, o := range offers {
-		if p, ok := e.pending[o.JobID]; ok {
-			o := o
-			p.offer = &o
-		}
-		e.scheduleExpiry(o)
-	}
-	e.log.Info("dispatch recovered", "open_jobs", len(open), "open_offers", len(offers))
-	return nil
-}
-
 // Run processes events until ctx is cancelled.
 func (e *Engine) Run(ctx context.Context) error {
+	defer close(e.stopped)
+	e.event(ctx, "started", "instance started, waiting for partitions")
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -182,29 +184,144 @@ func (e *Engine) Run(ctx context.Context) error {
 			req.done <- e.handle(ctx, req.ev)
 		case <-tick.C:
 			e.retryDue(ctx)
+			e.heartbeat(ctx)
 		}
 	}
 }
 
 func (e *Engine) handle(ctx context.Context, ev Event) error {
 	switch ev := ev.(type) {
+	case PartitionsAssigned:
+		return e.onAssigned(ctx, ev)
+	case PartitionsRevoked:
+		e.onRevoked(ctx, ev)
+		return nil
 	case JobCreated:
 		return e.onJobCreated(ctx, ev)
 	case JobCancelled:
 		return e.onJobCancelled(ctx, ev)
-	case OfferAnswered:
-		return e.onAnswer(ctx, ev)
-	case TripProgressed:
-		return e.onTrip(ctx, ev)
+	case OfferResolved:
+		return e.onResolved(ctx, ev)
 	case offerExpired:
 		return e.onExpired(ctx, ev)
+	case heartbeat:
+		e.heartbeat(ctx)
+		return nil
 	}
 	return fmt.Errorf("dispatch: unknown event %T", ev)
 }
 
+// ---- Ownership --------------------------------------------------------------
+
+func (e *Engine) onAssigned(ctx context.Context, ev PartitionsAssigned) error {
+	if len(ev.Partitions) == 0 {
+		return nil
+	}
+	epochs := map[int32]int64{}
+	for _, p := range ev.Partitions {
+		epoch, err := e.store.AcquirePartition(ctx, p, e.opts.InstanceID)
+		if err != nil {
+			return fmt.Errorf("dispatch: acquire partition %d: %w", p, err)
+		}
+		e.owned[p] = epoch
+		epochs[p] = epoch
+	}
+
+	// Load the work that now belongs to us: open jobs and open offers.
+	open, err := e.store.OpenJobs(ctx, ev.Partitions)
+	if err != nil {
+		return err
+	}
+	for _, j := range open {
+		if _, ok := e.pending[j.ID]; ok {
+			continue
+		}
+		declined, err := e.store.DeclinedRiders(ctx, j.ID)
+		if err != nil {
+			return err
+		}
+		p := &pending{job: j, declined: map[string]bool{}}
+		for _, r := range declined {
+			p.declined[r] = true
+		}
+		e.pending[j.ID] = p
+	}
+	offers, err := e.store.PendingOffers(ctx, ev.Partitions)
+	if err != nil {
+		return err
+	}
+	for _, o := range offers {
+		if p, ok := e.pending[o.JobID]; ok {
+			o := o
+			p.offer = &o
+		}
+		e.scheduleExpiry(o)
+	}
+
+	e.m.rebalances.WithLabelValues("assigned").Inc()
+	e.updateOwnedGauge()
+	e.event(ctx, "assigned", fmt.Sprintf("took partitions %v (epochs %v) · %d open jobs, %d open offers",
+		sorted(ev.Partitions), epochs, len(open), len(offers)))
+	e.heartbeat(ctx)
+	return nil
+}
+
+func (e *Engine) onRevoked(ctx context.Context, ev PartitionsRevoked) {
+	for _, p := range ev.Partitions {
+		delete(e.owned, p)
+	}
+	dropped := e.dropPartitions(ev.Partitions)
+	kind := "revoked"
+	if ev.Lost {
+		kind = "lost"
+	}
+	e.m.rebalances.WithLabelValues(kind).Inc()
+	e.updateOwnedGauge()
+	e.event(ctx, kind, fmt.Sprintf("gave up partitions %v · dropped %d jobs (new owner takes over)", sorted(ev.Partitions), dropped))
+	e.heartbeat(ctx)
+}
+
+// dropPartitions forgets jobs in the given partitions (their open offers'
+// timers become no-ops: the new owner re-arms its own).
+func (e *Engine) dropPartitions(ps []int32) int {
+	n := 0
+	for id, p := range e.pending {
+		if slices.Contains(ps, p.job.Partition) {
+			delete(e.pending, id)
+			n++
+		}
+	}
+	return n
+}
+
+// fence returns the fencing token for a partition we own.
+func (e *Engine) fence(p int32) (jobs.Fence, bool) {
+	epoch, ok := e.owned[p]
+	return jobs.Fence{Partition: p, Epoch: epoch}, ok
+}
+
+// fenced handles a write refused for a stale epoch: another instance owns
+// the partition now (we were probably paused). Stop acting on it at once;
+// Kafka will tell us formally when we next poll.
+func (e *Engine) fenced(ctx context.Context, partition int32, what string) {
+	epoch := e.owned[partition]
+	delete(e.owned, partition)
+	dropped := e.dropPartitions([]int32{partition})
+	e.m.fencedWrites.Inc()
+	e.updateOwnedGauge()
+	e.log.Warn("write refused: partition now owned by another instance", "partition", partition, "stale_epoch", epoch, "write", what)
+	e.event(ctx, "fenced", fmt.Sprintf("STALE WRITE REFUSED — %s on partition %d with old epoch %d; dropped %d jobs",
+		what, partition, epoch, dropped))
+}
+
+// ---- Jobs -------------------------------------------------------------------
+
 func (e *Engine) onJobCreated(ctx context.Context, ev JobCreated) error {
+	if _, ok := e.owned[ev.Partition]; !ok {
+		return nil // not ours (any more)
+	}
 	if _, ok := e.pending[ev.JobID]; ok {
-		return nil // duplicate delivery: already working on it
+		return nil // duplicate delivery, or already loaded on takeover
 	}
 	job, err := e.store.Get(ctx, ev.JobID)
 	if errors.Is(err, jobs.ErrNotFound) {
@@ -215,7 +332,7 @@ func (e *Engine) onJobCreated(ctx context.Context, ev JobCreated) error {
 		return err
 	}
 	if job.Status != jobs.Searching {
-		return nil // already handled (e.g. event redelivered after restart)
+		return nil // already handled (redelivered after a restart)
 	}
 	p := &pending{job: job, declined: map[string]bool{}}
 	e.pending[job.ID] = p
@@ -225,8 +342,8 @@ func (e *Engine) onJobCreated(ctx context.Context, ev JobCreated) error {
 
 func (e *Engine) onJobCancelled(ctx context.Context, ev JobCancelled) error {
 	// Who to free: the rider holding an open offer for this job (only the
-	// engine knows — the offer is not on the job row), or the rider
-	// already assigned to it.
+	// owner knows — the offer is not on the job row), or the rider already
+	// assigned to it.
 	var riders []string
 	if p, ok := e.pending[ev.JobID]; ok && p.offer != nil {
 		riders = append(riders, p.offer.RiderID)
@@ -245,80 +362,55 @@ func (e *Engine) onJobCancelled(ctx context.Context, ev JobCancelled) error {
 			return err
 		}
 		_ = e.riders.ReleaseLease(ctx, r, job.ID)
-		e.sendResult(ctx, r, "", riderv1.OfferResult_OUTCOME_CANCELLED)
+		sendResult(ctx, e.riders, e.log, r, "", riderv1.OfferResult_OUTCOME_CANCELLED)
 	}
 	return nil
 }
 
-func (e *Engine) onAnswer(ctx context.Context, ev OfferAnswered) error {
-	outcome, offer, err := e.store.AnswerOffer(ctx, e.opts.ConsumerName, ev.EventID, ev.OfferID, ev.RiderID, ev.Accepted)
-	if errors.Is(err, jobs.ErrDuplicate) {
+func (e *Engine) onResolved(ctx context.Context, ev OfferResolved) error {
+	p, ok := e.pending[ev.JobID]
+	if !ok {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	switch outcome {
+	switch ev.Outcome {
 	case jobs.AnswerAssigned:
-		e.m.offers.WithLabelValues("accepted").Inc()
-		delete(e.pending, offer.JobID)
-		_ = e.riders.SetState(ctx, ev.RiderID, StateOnJob)
-		_ = e.riders.ReleaseLease(ctx, ev.RiderID, offer.JobID)
-		e.sendResult(ctx, ev.RiderID, ev.OfferID, riderv1.OfferResult_OUTCOME_ASSIGNED)
-		e.log.Info("job assigned", "job_id", offer.JobID, "rider_id", ev.RiderID, "pickup_eta_s", offer.PickupETAS)
-
+		delete(e.pending, ev.JobID)
+		e.event(ctx, "assigned_job", fmt.Sprintf("job …%s assigned to %s", short(ev.JobID), ev.RiderID))
 	case jobs.AnswerDeclined:
-		e.m.offers.WithLabelValues("declined").Inc()
-		_ = e.riders.SetAvailable(ctx, ev.RiderID)
-		_ = e.riders.ReleaseLease(ctx, ev.RiderID, offer.JobID)
-		if p, ok := e.pending[offer.JobID]; ok {
-			p.offer = nil
-			p.declined[ev.RiderID] = true
-			p.job.Status = jobs.Searching
-			return e.match(ctx, p) // straight to the next rider
-		}
-
+		p.offer = nil
+		p.declined[ev.RiderID] = true
+		p.job.Status = jobs.Searching
+		return e.match(ctx, p) // straight to the next rider
 	case jobs.AnswerTooLate:
-		e.m.offers.WithLabelValues("too_late").Inc()
-		e.sendResult(ctx, ev.RiderID, ev.OfferID, riderv1.OfferResult_OUTCOME_EXPIRED)
-	}
-	return nil
-}
-
-func (e *Engine) onTrip(ctx context.Context, ev TripProgressed) error {
-	job, err := e.store.RecordTrip(ctx, e.opts.ConsumerName, ev.EventID, ev.JobID, ev.RiderID, ev.Stage)
-	switch {
-	case errors.Is(err, jobs.ErrDuplicate):
-		return nil
-	case errors.Is(err, jobs.ErrConflict):
-		e.log.Warn("trip update refused (wrong status or rider)", "job_id", ev.JobID, "rider_id", ev.RiderID, "stage", ev.Stage)
-		return nil
-	case err != nil:
-		return err
-	}
-	if job.Status == jobs.Delivered {
-		e.m.delivered.Inc()
-		return e.riders.SetAvailable(ctx, ev.RiderID)
 	}
 	return nil
 }
 
 func (e *Engine) onExpired(ctx context.Context, ev offerExpired) error {
-	offer, ok, err := e.store.ExpireOffer(ctx, ev.offerID)
-	if err != nil || !ok {
-		return err // already answered or closed: nothing to do
+	p, ok := e.pending[ev.jobID]
+	if !ok {
+		return nil // not ours any more, or already resolved
+	}
+	fence, ok := e.fence(p.job.Partition)
+	if !ok {
+		return nil
+	}
+	offer, expired, err := e.store.ExpireOffer(ctx, fence, ev.offerID)
+	if errors.Is(err, jobs.ErrFenced) {
+		e.fenced(ctx, p.job.Partition, "expire offer")
+		return nil
+	}
+	if err != nil || !expired {
+		return err // already answered or closed
 	}
 	e.m.offers.WithLabelValues("expired").Inc()
 	_ = e.riders.SetAvailable(ctx, offer.RiderID)
 	_ = e.riders.ReleaseLease(ctx, offer.RiderID, offer.JobID)
-	e.sendResult(ctx, offer.RiderID, offer.ID, riderv1.OfferResult_OUTCOME_EXPIRED)
-	if p, ok := e.pending[offer.JobID]; ok {
-		p.offer = nil
-		p.declined[offer.RiderID] = true
-		p.job.Status = jobs.Searching
-		return e.match(ctx, p)
-	}
-	return nil
+	sendResult(ctx, e.riders, e.log, offer.RiderID, offer.ID, riderv1.OfferResult_OUTCOME_EXPIRED)
+	p.offer = nil
+	p.declined[offer.RiderID] = true
+	p.job.Status = jobs.Searching
+	return e.match(ctx, p)
 }
 
 // retryDue retries jobs whose wait has passed, and gives up on old ones.
@@ -329,7 +421,16 @@ func (e *Engine) retryDue(ctx context.Context) {
 			continue
 		}
 		if now.Sub(p.job.CreatedAt) > e.opts.GiveUpAfter {
-			if err := e.store.MarkUnassigned(ctx, id, "no rider found within "+e.opts.GiveUpAfter.String()); err == nil {
+			fence, ok := e.fence(p.job.Partition)
+			if !ok {
+				continue
+			}
+			err := e.store.MarkUnassigned(ctx, fence, id, "no rider found within "+e.opts.GiveUpAfter.String())
+			switch {
+			case errors.Is(err, jobs.ErrFenced):
+				e.fenced(ctx, p.job.Partition, "give up on job")
+				continue
+			case err == nil:
 				e.m.unassigned.Inc()
 			}
 			delete(e.pending, id)
@@ -344,6 +445,11 @@ func (e *Engine) retryDue(ctx context.Context) {
 
 // match finds the best available rider for a job and offers it to them.
 func (e *Engine) match(ctx context.Context, p *pending) error {
+	fence, ok := e.fence(p.job.Partition)
+	if !ok {
+		delete(e.pending, p.job.ID)
+		return nil
+	}
 	start := e.now()
 	defer func() { e.m.matchSeconds.Observe(time.Since(start).Seconds()) }()
 
@@ -372,10 +478,14 @@ func (e *Engine) match(ctx context.Context, p *pending) error {
 			return err
 		}
 		if !ok {
-			continue // someone else is offering this rider something
+			continue // another job is offering this rider something
 		}
-		offer, err := e.store.OfferJob(ctx, p.job.ID, c.ID, int(c.ETAS), e.opts.OfferTTL)
+		offer, err := e.store.OfferJob(ctx, fence, p.job.ID, c.ID, int(c.ETAS), e.opts.OfferTTL)
 		switch {
+		case errors.Is(err, jobs.ErrFenced):
+			_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
+			e.fenced(ctx, p.job.Partition, "offer job")
+			return nil
 		case errors.Is(err, jobs.ErrRiderBusy):
 			_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
 			continue
@@ -396,7 +506,7 @@ func (e *Engine) match(ctx context.Context, p *pending) error {
 		e.sendOffer(ctx, offer, p.job)
 		e.scheduleExpiry(offer)
 		e.log.Info("job offered", "job_id", p.job.ID, "rider_id", c.ID, "pickup_eta_s", int(c.ETAS),
-			"straight_m", int(c.StraightM), "candidates", len(candidates))
+			"straight_m", int(c.StraightM), "candidates", len(candidates), "partition", fence.Partition, "epoch", fence.Epoch)
 		return nil
 	}
 	p.nextTry = e.now().Add(e.opts.RetryEvery) // everyone was taken; try again soon
@@ -434,8 +544,6 @@ func (e *Engine) rank(ctx context.Context, pickup geo.LatLng, cs []Candidate) {
 func (e *Engine) scheduleExpiry(o jobs.Offer) {
 	wait := time.Until(o.ExpiresAt) + 200*time.Millisecond
 	time.AfterFunc(max(wait, 0), func() {
-		// Best effort: if the engine is shutting down this is dropped, and
-		// Recover re-arms it on the next start.
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = e.Handle(ctx, offerExpired{offerID: o.ID, jobID: o.JobID})
@@ -443,31 +551,48 @@ func (e *Engine) scheduleExpiry(o jobs.Offer) {
 }
 
 func (e *Engine) sendOffer(ctx context.Context, o jobs.Offer, job jobs.Job) {
-	msg := &riderv1.ConnectResponse{Payload: &riderv1.ConnectResponse_Offer{Offer: &riderv1.Offer{
+	sendToRider(ctx, e.riders, e.log, o.RiderID, &riderv1.ConnectResponse{Payload: &riderv1.ConnectResponse_Offer{Offer: &riderv1.Offer{
 		OfferId:          o.ID,
 		JobId:            job.ID,
 		Pickup:           &geov1.LatLng{Lat: job.Pickup.Lat, Lng: job.Pickup.Lng},
 		Drop:             &geov1.LatLng{Lat: job.Drop.Lat, Lng: job.Drop.Lng},
 		PickupEtaSeconds: int32(o.PickupETAS),
 		ExpiresAt:        timestamppb.New(o.ExpiresAt),
-	}}}
-	e.send(ctx, o.RiderID, msg)
+	}}})
 }
 
-func (e *Engine) sendResult(ctx context.Context, riderID, offerID string, outcome riderv1.OfferResult_Outcome) {
-	e.send(ctx, riderID, &riderv1.ConnectResponse{Payload: &riderv1.ConnectResponse_OfferResult{
-		OfferResult: &riderv1.OfferResult{OfferId: offerID, Outcome: outcome},
-	}})
+// ---- Console ----------------------------------------------------------------
+
+func (e *Engine) heartbeat(ctx context.Context) {
+	if e.registry != nil {
+		e.registry.Heartbeat(ctx, maps.Clone(e.owned), len(e.pending))
+	}
 }
 
-func (e *Engine) send(ctx context.Context, riderID string, msg *riderv1.ConnectResponse) {
+func (e *Engine) event(ctx context.Context, kind, msg string) {
+	if e.registry != nil {
+		e.registry.Event(ctx, kind, msg)
+	}
+}
+
+func (e *Engine) updateOwnedGauge() { e.m.partitionsOwned.Set(float64(len(e.owned))) }
+
+// ---- Helpers shared with the rider-event handler ----------------------------
+
+func sendToRider(ctx context.Context, riders *Riders, log *slog.Logger, riderID string, msg *riderv1.ConnectResponse) {
 	payload, err := proto.Marshal(msg)
 	if err == nil {
-		err = e.riders.Send(ctx, riderID, payload)
+		err = riders.Send(ctx, riderID, payload)
 	}
 	if err != nil {
-		e.log.Warn("could not reach rider inbox", "rider_id", riderID, "error", err)
+		log.Warn("could not reach rider inbox", "rider_id", riderID, "error", err)
 	}
+}
+
+func sendResult(ctx context.Context, riders *Riders, log *slog.Logger, riderID, offerID string, outcome riderv1.OfferResult_Outcome) {
+	sendToRider(ctx, riders, log, riderID, &riderv1.ConnectResponse{Payload: &riderv1.ConnectResponse_OfferResult{
+		OfferResult: &riderv1.OfferResult{OfferId: offerID, Outcome: outcome},
+	}})
 }
 
 func ignoreNotFound(err error) error {
@@ -477,23 +602,40 @@ func ignoreNotFound(err error) error {
 	return err
 }
 
+func sorted(ps []int32) []int32 {
+	out := slices.Clone(ps)
+	slices.Sort(out)
+	return out
+}
+
+func short(id string) string {
+	if len(id) > 6 {
+		return id[len(id)-6:]
+	}
+	return id
+}
+
 type engineMetrics struct {
-	jobsReceived, delivered, unassigned, degraded prometheus.Counter
-	offers                                        *prometheus.CounterVec
-	matchSeconds                                  prometheus.Histogram
+	jobsReceived, unassigned, degraded, fencedWrites prometheus.Counter
+	offers, rebalances                               *prometheus.CounterVec
+	matchSeconds                                     prometheus.Histogram
+	partitionsOwned                                  prometheus.Gauge
 }
 
 func newEngineMetrics(reg prometheus.Registerer) *engineMetrics {
 	m := &engineMetrics{
-		jobsReceived: prometheus.NewCounter(prometheus.CounterOpts{Name: "dispatch_jobs_received_total", Help: "Jobs dispatch started matching."}),
-		delivered:    prometheus.NewCounter(prometheus.CounterOpts{Name: "dispatch_jobs_delivered_total", Help: "Jobs delivered."}),
+		jobsReceived: prometheus.NewCounter(prometheus.CounterOpts{Name: "dispatch_jobs_received_total", Help: "Jobs this instance started matching."}),
 		unassigned:   prometheus.NewCounter(prometheus.CounterOpts{Name: "dispatch_jobs_unassigned_total", Help: "Jobs given up on."}),
 		degraded:     prometheus.NewCounter(prometheus.CounterOpts{Name: "dispatch_degraded_rankings_total", Help: "Rankings done without Valhalla."}),
+		fencedWrites: prometheus.NewCounter(prometheus.CounterOpts{Name: "dispatch_fenced_writes_total", Help: "Owner writes refused because the epoch was stale."}),
 		offers: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dispatch_offers_total", Help: "Offers by outcome."},
 			[]string{"outcome"}),
+		rebalances: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dispatch_rebalances_total", Help: "Partition changes by kind."},
+			[]string{"kind"}),
 		matchSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dispatch_match_seconds",
 			Help: "Time to find, rank and offer a rider.", Buckets: prometheus.ExponentialBuckets(0.002, 2, 12)}),
+		partitionsOwned: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dispatch_partitions_owned", Help: "job-events partitions this instance owns."}),
 	}
-	reg.MustRegister(m.jobsReceived, m.delivered, m.unassigned, m.degraded, m.offers, m.matchSeconds)
+	reg.MustRegister(m.jobsReceived, m.unassigned, m.degraded, m.fencedWrites, m.offers, m.rebalances, m.matchSeconds, m.partitionsOwned)
 	return m
 }

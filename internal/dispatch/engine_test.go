@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/valkey-io/valkey-go"
@@ -17,6 +18,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 )
 
 var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -44,11 +46,22 @@ func (f *fakeRouter) Matrix(_ context.Context, sources, _ []geo.LatLng, _ string
 
 type env struct {
 	engine *Engine
+	answer *RiderEvents
 	store  *jobs.Store
 	riders *Riders
 	loc    *location.Store
 	ctx    context.Context
+	router Matrixer
+	opts   Options
 }
+
+var allPartitions = func() []int32 {
+	ps := make([]int32, kafka.JobEventsPartitions)
+	for i := range ps {
+		ps[i] = int32(i)
+	}
+	return ps
+}()
 
 func setup(t *testing.T, router Matrixer, opts Options) *env {
 	t.Helper()
@@ -92,11 +105,40 @@ func setup(t *testing.T, router Matrixer, opts Options) *env {
 
 	store := jobs.NewStore(pool)
 	riders := NewRiders(vk)
-	engine := New(store, riders, router, discard, prometheus.NewRegistry(), opts)
-	runCtx, stop := context.WithCancel(ctx)
+	e := &env{store: store, riders: riders, loc: location.NewStore(vk), ctx: ctx, router: router, opts: opts}
+	e.engine = e.startEngine(t, "instance-a")
+	e.answer = NewRiderEvents(store, riders, discard, prometheus.NewRegistry(), "test")
+	if err := e.engine.Handle(ctx, PartitionsAssigned{Partitions: allPartitions}); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) startEngine(t *testing.T, id string) *Engine {
+	t.Helper()
+	opts := e.opts
+	opts.InstanceID = id
+	engine := New(e.store, e.riders, e.router, nil, discard, prometheus.NewRegistry(), opts)
+	runCtx, stop := context.WithCancel(e.ctx)
 	go func() { _ = engine.Run(runCtx) }()
 	t.Cleanup(stop)
-	return &env{engine: engine, store: store, riders: riders, loc: location.NewStore(vk), ctx: ctx}
+	return engine
+}
+
+// respond plays what happens in production when a rider answers: the
+// stateless handler applies it, and the outbox -> Kafka hop tells the owner.
+func (e *env) respond(t *testing.T, eventID string, offer jobs.Offer, accepted bool) {
+	t.Helper()
+	if err := e.answer.Handle(e.ctx, OfferAnswered{EventID: eventID, RiderID: offer.RiderID, OfferID: offer.ID, Accepted: accepted}); err != nil {
+		t.Fatal(err)
+	}
+	outcome := jobs.AnswerDeclined
+	if accepted {
+		outcome = jobs.AnswerAssigned
+	}
+	if err := e.engine.Handle(e.ctx, OfferResolved{JobID: offer.JobID, OfferID: offer.ID, RiderID: offer.RiderID, Outcome: outcome}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // placeRider puts a rider on the map (what the location service does).
@@ -113,12 +155,13 @@ func (e *env) placeRider(t *testing.T, id string, p geo.LatLng) {
 func (e *env) newJob(t *testing.T, pickup geo.LatLng) jobs.Job {
 	t.Helper()
 	region, _ := geo.RegionOf(pickup)
+	part := kafka.PartitionFor(kafka.TopicJobEvents, string(region), kafka.JobEventsPartitions)
 	job, _, err := e.store.CreateJob(e.ctx, jobs.NewJob{Source: "test", Pickup: pickup,
-		Drop: geo.LatLng{Lat: pickup.Lat - 0.02, Lng: pickup.Lng}, RegionID: string(region)})
+		Drop: geo.LatLng{Lat: pickup.Lat - 0.02, Lng: pickup.Lng}, RegionID: string(region), Partition: part})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.engine.Handle(e.ctx, JobCreated{JobID: job.ID}); err != nil {
+	if err := e.engine.Handle(e.ctx, JobCreated{JobID: job.ID, Partition: part}); err != nil {
 		t.Fatal(err)
 	}
 	return job
@@ -127,7 +170,7 @@ func (e *env) newJob(t *testing.T, pickup geo.LatLng) jobs.Job {
 // openOffer returns the job's current open offer.
 func (e *env) openOffer(t *testing.T, jobID string) jobs.Offer {
 	t.Helper()
-	offers, err := e.store.PendingOffers(e.ctx)
+	offers, err := e.store.PendingOffers(e.ctx, allPartitions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,9 +219,7 @@ func TestEngine(t *testing.T) {
 		}
 
 		// Accept.
-		if err := e.engine.Handle(e.ctx, OfferAnswered{EventID: eventID(), RiderID: "far", OfferID: offer.ID, Accepted: true}); err != nil {
-			t.Fatal(err)
-		}
+		e.respond(t, eventID(), offer, true)
 		got, _ := e.store.Get(e.ctx, job.ID)
 		if got.Status != jobs.Assigned || got.RiderID != "far" || e.state(t, "far") != StateOnJob {
 			t.Fatalf("after accept: status %s rider %s state %q", got.Status, got.RiderID, e.state(t, "far"))
@@ -186,7 +227,7 @@ func TestEngine(t *testing.T) {
 
 		// Trip to delivery frees the rider again.
 		for _, st := range []jobs.TripStage{jobs.ArrivedAtPickup, jobs.PickedUpStage, jobs.DeliveredStage} {
-			if err := e.engine.Handle(e.ctx, TripProgressed{EventID: eventID(), RiderID: "far", JobID: job.ID, Stage: st}); err != nil {
+			if err := e.answer.Handle(e.ctx, TripProgressed{EventID: eventID(), RiderID: "far", JobID: job.ID, Stage: st}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -199,9 +240,7 @@ func TestEngine(t *testing.T) {
 	t.Run("a decline goes straight to the next rider", func(t *testing.T) {
 		job := e.newJob(t, pickup)
 		first := e.openOffer(t, job.ID) // "far" again (fastest)
-		if err := e.engine.Handle(e.ctx, OfferAnswered{EventID: eventID(), RiderID: first.RiderID, OfferID: first.ID, Accepted: false}); err != nil {
-			t.Fatal(err)
-		}
+		e.respond(t, eventID(), first, false)
 		second := e.openOffer(t, job.ID)
 		if second.RiderID == first.RiderID {
 			t.Fatalf("offered again to %s, who declined", first.RiderID)
@@ -210,7 +249,7 @@ func TestEngine(t *testing.T) {
 			t.Error("rider who declined should be available again")
 		}
 		// Clean up: the second rider accepts.
-		_ = e.engine.Handle(e.ctx, OfferAnswered{EventID: eventID(), RiderID: second.RiderID, OfferID: second.ID, Accepted: true})
+		e.respond(t, eventID(), second, true)
 	})
 
 	t.Run("an unanswered offer expires and moves on", func(t *testing.T) {
@@ -221,7 +260,7 @@ func TestEngine(t *testing.T) {
 
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			offers, _ := e.store.PendingOffers(e.ctx)
+			offers, _ := e.store.PendingOffers(e.ctx, allPartitions)
 			moved := false
 			for _, o := range offers {
 				if o.JobID == job.ID && o.RiderID != first.RiderID {
@@ -262,7 +301,7 @@ func TestEngine(t *testing.T) {
 		offer := e.openOffer(t, job.ID)
 		id := eventID()
 		for i := 0; i < 2; i++ { // Kafka redelivery
-			if err := e.engine.Handle(e.ctx, OfferAnswered{EventID: id, RiderID: offer.RiderID, OfferID: offer.ID, Accepted: true}); err != nil {
+			if err := e.answer.Handle(e.ctx, OfferAnswered{EventID: id, RiderID: offer.RiderID, OfferID: offer.ID, Accepted: true}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -275,6 +314,49 @@ func TestEngine(t *testing.T) {
 		}
 		if assigned != 1 {
 			t.Fatalf("job assigned %d times in history, want 1", assigned)
+		}
+	})
+
+	t.Run("zombie: a paused owner's stale writes are refused after takeover", func(t *testing.T) {
+		e.placeRider(t, "r5", geo.LatLng{Lat: 12.9717, Lng: 77.6414})
+		job := e.newJob(t, pickup) // instance A offers it
+		offer := e.openOffer(t, job.ID)
+
+		// A "freezes". Kafka gives its partitions to B (epochs go up).
+		b := e.startEngine(t, "instance-b")
+		if err := b.Handle(e.ctx, PartitionsAssigned{Partitions: allPartitions}); err != nil {
+			t.Fatal(err)
+		}
+
+		// A wakes up: its offer timer fires and it tries to expire the offer
+		// with its old epoch. The database must refuse it.
+		before := testutil.ToFloat64(e.engine.m.fencedWrites)
+		if err := e.engine.Handle(e.ctx, offerExpired{offerID: offer.ID, jobID: job.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if got := testutil.ToFloat64(e.engine.m.fencedWrites); got != before+1 {
+			t.Fatalf("fenced writes = %v, want %v", got, before+1)
+		}
+		if _, still := e.engine.pending[job.ID]; still {
+			t.Error("zombie A should have dropped the job")
+		}
+		// A refused write proves only that THIS partition moved; A stops
+		// acting on it at once. (Its other partitions are fenced the same
+		// way on their next write, and Kafka revokes them formally when A
+		// polls again.)
+		if _, owns := e.engine.owned[job.Partition]; owns {
+			t.Errorf("zombie A still believes it owns partition %d", job.Partition)
+		}
+		// The offer is untouched — B (the real owner) handles it.
+		if o := e.openOffer(t, job.ID); o.ID != offer.ID {
+			t.Fatal("stale owner changed the open offer")
+		}
+		// B loaded the job and the open offer when it took over.
+		if err := b.Handle(e.ctx, offerExpired{offerID: offer.ID, jobID: job.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := b.pending[job.ID]; !ok {
+			t.Error("new owner B should be working on the job")
 		}
 	})
 }
