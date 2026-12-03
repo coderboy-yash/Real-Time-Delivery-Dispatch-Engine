@@ -29,7 +29,7 @@ online() { docker compose exec -T valkey valkey-cli zcard riders:seen | tr -d '\
 # running the (Java) tool inside the Kafka container would add its CPU to
 # Kafka's own numbers.
 lag() {
-  docker run --rm --network realtime-delivery-dispatch_default apache/kafka:4.1.0 \
+  docker run --rm --network realtime-delivery-dispatch_default apache/kafka:4.1.2 \
     /opt/kafka/bin/kafka-consumer-groups.sh \
     --bootstrap-server kafka:9092 --describe --group location 2>/dev/null |
     awk '$6 ~ /^[0-9]+$/ {s += $6} END {print s + 0}'

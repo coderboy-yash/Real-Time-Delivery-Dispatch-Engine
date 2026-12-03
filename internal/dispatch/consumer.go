@@ -54,6 +54,7 @@ func OwnerOptions(engine *Engine) []kgo.Opt {
 		kgo.BlockRebalanceOnPoll(),
 		kgo.SessionTimeout(10 * time.Second),
 		kgo.HeartbeatInterval(time.Second),
+		kgo.RebalanceTimeout(10 * time.Second), // see cmd/location: bounds shutdown waits
 		kgo.OnPartitionsAssigned(toEngine(func(ps []int32) Event { return PartitionsAssigned{Partitions: ps} })),
 		kgo.OnPartitionsRevoked(toEngine(func(ps []int32) Event { return PartitionsRevoked{Partitions: ps} })),
 		kgo.OnPartitionsLost(toEngine(func(ps []int32) Event { return PartitionsRevoked{Partitions: ps, Lost: true} })),

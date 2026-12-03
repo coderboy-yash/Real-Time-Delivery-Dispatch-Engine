@@ -81,6 +81,10 @@ func mainErr() error {
 		// default 45 s (found when a stuck member blocked the group).
 		kgo.SessionTimeout(10*time.Second),
 		kgo.HeartbeatInterval(time.Second),
+		// A clean shutdown must wait for any in-progress rebalance before it
+		// can leave the group (so final offsets commit safely). Bounding
+		// rebalances to 10 s (default 60 s) keeps shutdown and failover fast.
+		kgo.RebalanceTimeout(10*time.Second),
 	)
 	if err != nil {
 		return err

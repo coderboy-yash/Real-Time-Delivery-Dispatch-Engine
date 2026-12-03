@@ -64,8 +64,15 @@ design — a ping is stale in seconds); Valkey lost all rider state, yet
 
 **3. Location service silently stuck.** ~5 minutes later Kafka's group
 coordinator failed internally (`Histogram recorded value cannot be
-negative` — most likely the Docker VM clock jumping under load; not
-proven) and kept the `location` group rebalancing. The process stayed up
+negative`) and kept the `location` group rebalancing. Root cause (found the
+next day, when the group still could not settle and shutdowns took ~30 s):
+**a known Kafka 4.1.0 bug, KAFKA-19888** — after a backwards clock jump
+(Docker Desktop's VM clock) the coordinator throws on a negative duration in
+a metrics histogram and does not recover until restart; it then fails to
+store group assignments ("COORDINATOR_NOT_AVAILABLE when storing group
+assignment", every 5 s). **Fixed by upgrading to Kafka 4.1.2**, whose
+release notes list KAFKA-19888: the group is Stable again and a member that
+joins and leaves now exits in 0.1 s instead of ~30 s. The process stayed up
 and its health check said *healthy* while it processed nothing; online
 riders fell to 0. Restarting Kafka and the service recovered it
 (200 riders back, backlog drained). Changes:

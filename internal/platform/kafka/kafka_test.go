@@ -29,7 +29,7 @@ func TestPartitionForMatchesRealProducer(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
-	ctr, err := testcontainers.Run(ctx, "apache/kafka:4.1.0",
+	ctr, err := testcontainers.Run(ctx, "apache/kafka:4.1.2",
 		testcontainers.WithExposedPorts("9092/tcp"),
 		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
 			hc.PortBindings = network.PortMap{network.MustParsePort("9092/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: strconv.Itoa(port)}}}

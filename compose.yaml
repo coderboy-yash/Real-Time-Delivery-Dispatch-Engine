@@ -65,8 +65,12 @@ services:
   # Two listeners:
   #   INTERNAL kafka:9092      -> for other containers
   #   EXTERNAL localhost:19092 -> for Go services running on the host
+  # 4.1.2, not 4.1.0: 4.1.0 has KAFKA-19888 — after a backwards clock jump
+  # its group coordinator fails ("Histogram recorded value cannot be
+  # negative") and consumer groups can't settle until restart. Hit in
+  # Phase 3 (Docker Desktop's VM clock); fixed in 4.1.2.
   kafka:
-    image: apache/kafka:4.1.0
+    image: apache/kafka:4.1.2
     environment:
       CLUSTER_ID: ohUpl955S5uecnxu6u3puw   # KRaft needs a base64 UUID
       KAFKA_NODE_ID: 1
@@ -105,7 +109,7 @@ services:
   # --if-not-exists makes it safe to run on every `make up`.
   # Partition counts and retention are design decisions (docs/decisions/0004).
   kafka-init:
-    image: apache/kafka:4.1.0
+    image: apache/kafka:4.1.2
     depends_on:
       kafka:
         condition: service_healthy

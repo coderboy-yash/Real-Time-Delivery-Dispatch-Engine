@@ -185,7 +185,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 func startKafka(t *testing.T, ctx context.Context) []string {
 	t.Helper()
 	port := freePort(t)
-	ctr, err := testcontainers.Run(ctx, "apache/kafka:4.1.0",
+	ctr, err := testcontainers.Run(ctx, "apache/kafka:4.1.2",
 		testcontainers.WithExposedPorts("9092/tcp"),
 		// Bind container port 9092 to the pre-picked host port, so the
 		// address Kafka advertises (localhost:<port>) is the one we reach.
