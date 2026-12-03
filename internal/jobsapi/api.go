@@ -5,10 +5,12 @@
 //	GET  /v1/jobs               recent jobs
 //	GET  /v1/jobs/{id}          one job with its timeline
 //	POST /v1/jobs/{id}/cancel   cancel (before pickup)
+//	GET  /v1/openapi.yaml       this API as an OpenAPI 3.1 document
 package jobsapi
 
 import (
 	"context"
+	_ "embed" // OpenAPI spec
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -20,6 +22,11 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
+
+// OpenAPISpec is the machine-readable contract of this API.
+//
+//go:embed openapi.yaml
+var OpenAPISpec []byte
 
 // Router finds the road route pickup -> drop (Valhalla).
 type Router interface {
@@ -46,6 +53,10 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/jobs", a.list)
 	mux.HandleFunc("GET /v1/jobs/{id}", a.get)
 	mux.HandleFunc("POST /v1/jobs/{id}/cancel", a.cancel)
+	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+		_, _ = w.Write(OpenAPISpec)
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return mux
 }

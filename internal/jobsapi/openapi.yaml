@@ -1,0 +1,177 @@
+openapi: 3.1.0
+info:
+  title: Dispatch Engine — Jobs API
+  version: "1.0"
+  description: |
+    How a platform's backend asks Dispatch Engine to move something (or
+    someone) from a pickup point to a drop point. Dispatch Engine finds the
+    fastest available rider by road time, offers the job, and tracks the
+    trip to delivery.
+
+    **Guarantees**
+    - Send an `Idempotency-Key` header: a retried create returns the
+      original job instead of creating a second one.
+    - A rider never has two active jobs (enforced by the database).
+    - Every status change is recorded in the job's timeline.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local sandbox
+
+paths:
+  /v1/jobs:
+    post:
+      summary: Create a job
+      operationId: createJob
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Any unique string (e.g. your order ID). Retries with the same key return the same job.
+          schema: { type: string, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateJobRequest" }
+            example:
+              pickup: { lat: 12.9716, lng: 77.6412 }
+              drop: { lat: 12.9352, lng: 77.6245 }
+      responses:
+        "201":
+          description: Job created; dispatch has started looking for a rider.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "200":
+          description: A job with this Idempotency-Key already existed; it is returned unchanged.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    get:
+      summary: List recent jobs (open, and finished in the last 10 minutes)
+      operationId: listJobs
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: Jobs, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items: { $ref: "#/components/schemas/Job" }
+
+  /v1/jobs/{id}:
+    get:
+      summary: Get a job with its full timeline
+      operationId: getJob
+      parameters:
+        - { $ref: "#/components/parameters/JobID" }
+      responses:
+        "200":
+          description: The job, including `history`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/jobs/{id}/cancel:
+    post:
+      summary: Cancel a job (allowed until the rider has picked it up)
+      operationId: cancelJob
+      parameters:
+        - { $ref: "#/components/parameters/JobID" }
+      responses:
+        "200":
+          description: Cancelled. Any rider offered or assigned the job is released and notified.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+components:
+  parameters:
+    JobID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Error:
+      description: The request was refused.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string, example: "pickup and drop must be inside the service area (Bengaluru)" }
+
+  schemas:
+    Point:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat: { type: number, format: double, example: 12.9716 }
+        lng: { type: number, format: double, example: 77.6412 }
+
+    CreateJobRequest:
+      type: object
+      required: [pickup, drop]
+      description: Both points must be inside the service area and at least 200 m apart.
+      properties:
+        pickup: { $ref: "#/components/schemas/Point" }
+        drop: { $ref: "#/components/schemas/Point" }
+
+    JobStatus:
+      type: string
+      description: |
+        SEARCHING → OFFERED → ASSIGNED → AT_PICKUP → PICKED_UP → DELIVERED.
+        A declined or expired offer returns the job to SEARCHING.
+        CANCELLED by the platform; UNASSIGNED if no rider is found in time.
+      enum: [SEARCHING, OFFERED, ASSIGNED, AT_PICKUP, PICKED_UP, DELIVERED, CANCELLED, UNASSIGNED]
+
+    Job:
+      type: object
+      required: [id, status, source, pickup, drop, regionId, attempts, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        source: { type: string, enum: [api, console, simulator] }
+        pickup: { $ref: "#/components/schemas/Point" }
+        drop: { $ref: "#/components/schemas/Point" }
+        regionId: { type: string, description: "City zone of the pickup (H3 cell)." }
+        route:
+          type: object
+          description: Road route pickup → drop (absent if the routing engine was unavailable).
+          properties:
+            polyline: { type: string, description: "Encoded polyline, precision 6." }
+            distanceM: { type: integer }
+            durationS: { type: integer }
+        riderId: { type: string, description: "Set once a rider accepts." }
+        attempts: { type: integer, description: "Offers made so far." }
+        pickupEtaS: { type: integer, description: "Assigned rider's road travel time to the pickup." }
+        createdAt: { type: string, format: date-time }
+        assignedAt: { type: string, format: date-time }
+        pickedUpAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        history:
+          type: array
+          description: Timeline, oldest first (only on GET /v1/jobs/{id}).
+          items:
+            type: object
+            required: [status, detail, at]
+            properties:
+              status: { $ref: "#/components/schemas/JobStatus" }
+              detail: { type: string, example: "rider-00139 accepted · 1.7 min to pickup" }
+              at: { type: string, format: date-time }

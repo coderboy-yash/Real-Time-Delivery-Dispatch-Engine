@@ -132,6 +132,10 @@ export function Developers() {
             <dd className="font-mono text-[12px] leading-relaxed text-neutral-200">
               POST /v1/jobs · GET /v1/jobs/{"{id}"} · POST /v1/jobs/{"{id}"}/cancel · GET /v1/jobs
             </dd>
+            <dt className="text-neutral-500">Spec</dt>
+            <dd className="font-mono text-[12px] text-neutral-200">
+              OpenAPI 3.1 · GET /v1/openapi.yaml — import into Postman, Swagger UI or a client generator
+            </dd>
             <dt className="text-neutral-500">Guarantees</dt>
             <dd className="text-neutral-300">
               Idempotency-Key for safe retries · a rider never gets two jobs (enforced by the database) · every status
