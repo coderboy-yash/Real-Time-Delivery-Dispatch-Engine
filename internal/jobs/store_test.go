@@ -54,7 +54,7 @@ func newJob(t *testing.T, s *Store, key string) Job {
 	pickup := geo.LatLng{Lat: 12.9756, Lng: 77.6050}
 	region, _ := geo.RegionOf(pickup)
 	job, _, err := s.CreateJob(context.Background(), NewJob{
-		IdempotencyKey: key, Source: "test", Pickup: pickup,
+		AppID: "app_sandbox", IdempotencyKey: key, Source: "test", Pickup: pickup,
 		Drop: geo.LatLng{Lat: 12.9352, Lng: 77.6245}, RegionID: string(region),
 	})
 	if err != nil {
@@ -88,7 +88,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("create is idempotent and writes one outbox event", func(t *testing.T) {
 		a := newJob(t, s, "key-1")
-		b, created, err := s.CreateJob(ctx, NewJob{IdempotencyKey: "key-1", Source: "test", RegionID: "x"})
+		b, created, err := s.CreateJob(ctx, NewJob{AppID: "app_sandbox", IdempotencyKey: "key-1", Source: "test", RegionID: "x"})
 		if err != nil || created || b.ID != a.ID {
 			t.Fatalf("retry: created=%v id=%s err=%v, want original %s", created, b.ID, err, a.ID)
 		}

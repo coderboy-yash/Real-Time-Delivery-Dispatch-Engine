@@ -168,7 +168,7 @@ func (e *env) newJob(t *testing.T, pickup geo.LatLng) jobs.Job {
 	t.Helper()
 	region, _ := geo.RegionOf(pickup)
 	part := kafka.PartitionFor(kafka.TopicJobEvents, string(region), kafka.JobEventsPartitions)
-	job, _, err := e.store.CreateJob(e.ctx, jobs.NewJob{Source: "test", Pickup: pickup,
+	job, _, err := e.store.CreateJob(e.ctx, jobs.NewJob{AppID: "app_sandbox", Source: "test", Pickup: pickup,
 		Drop: geo.LatLng{Lat: pickup.Lat - 0.02, Lng: pickup.Lng}, RegionID: string(region), Partition: part})
 	if err != nil {
 		t.Fatal(err)

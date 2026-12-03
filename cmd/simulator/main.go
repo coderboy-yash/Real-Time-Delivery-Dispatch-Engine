@@ -52,6 +52,7 @@ func mainErr() error {
 	speed := env.Int("SIM_SPEED", 3)
 	jobsPerMin := env.Int("SIM_JOBS_PER_MIN", 0)
 	jobsURL := env.String("JOBS_URL", "http://127.0.0.1:8080")
+	jobsKey := env.String("DISPATCH_SANDBOX_KEY", "sk_test_sandbox_local_development_only")
 	levelName := env.String("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
 		return err
@@ -83,7 +84,7 @@ func mainErr() error {
 		Log:           log,
 		RampPerSecond: ramp,
 		Speed:         float64(speed),
-		Jobs:          simulator.NewJobsClient(jobsURL),
+		Jobs:          simulator.NewJobsClient(jobsURL, jobsKey),
 	})
 	fleet.SetJobsPerMinute(jobsPerMin)
 	fleet.SetTarget(min(riders, simulator.MaxRiders), uint64(seed))

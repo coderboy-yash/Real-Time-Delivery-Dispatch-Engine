@@ -8,6 +8,10 @@
 //	POSTGRES_DSN    default postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable
 //	KAFKA_BROKERS   default localhost:19092
 //	VALHALLA_URL    default http://localhost:8012
+//	VALKEY_ADDR     per-key rate limits (default localhost:16379)
+//	RATE_PER_SEC    requests per second per API key (default 20, bursts of 2x)
+//	ALLOW_SIGNUP    open app sign-up via POST /v1/apps (default true: local sandbox)
+//	DISPATCH_SANDBOX_KEY  secret key seeded for the local sandbox app
 //	LOG_LEVEL       debug | info | warn | error (default info)
 package main
 
@@ -20,7 +24,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobsapi"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/outbox"
@@ -29,6 +35,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/logging"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/metrics"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/run"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -49,6 +56,10 @@ func mainErr() error {
 	dsn := env.String("POSTGRES_DSN", DefaultDSN)
 	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
 	valhallaURL := env.String("VALHALLA_URL", "http://localhost:8012")
+	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
+	ratePerSec := env.Int("RATE_PER_SEC", 20)
+	allowSignup := env.Bool("ALLOW_SIGNUP", true)
+	sandboxKey := env.String("DISPATCH_SANDBOX_KEY", apps.DevSandboxKey)
 	levelName := env.String("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
 		return err
@@ -86,7 +97,20 @@ func mainErr() error {
 	} else if n > 0 {
 		log.Info("backfilled job partitions", "jobs", n)
 	}
-	api := jobsapi.New(store, valhalla.New(valhallaURL, 3*time.Second), log)
+	appStore := apps.NewStore(pool)
+	if err := appStore.EnsureKey(ctx, apps.SandboxAppID, apps.Secret, sandboxKey); err != nil {
+		return fmt.Errorf("seed sandbox key: %w", err)
+	}
+	vk, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{valkeyAddr}, DisableCache: true})
+	if err != nil {
+		return fmt.Errorf("valkey: %w", err)
+	}
+	defer vk.Close()
+	api := jobsapi.New(store, valhalla.New(valhallaURL, 3*time.Second), log, jobsapi.Options{
+		Apps:        appStore,
+		Limiter:     ratelimit.New(vk, float64(ratePerSec), 2*ratePerSec),
+		AllowSignup: allowSignup,
+	})
 	publisher := outbox.New(pool, producer, log, reg, 50*time.Millisecond)
 
 	ln, err := net.Listen("tcp", addr)

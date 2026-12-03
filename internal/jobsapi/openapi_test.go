@@ -21,6 +21,9 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 	}
 
 	want := map[string][]string{ // path -> methods served in Handler()
+		"/v1/apps":             {"post"},
+		"/v1/app":              {"get"},
+		"/v1/keys/{id}/revoke": {"post"},
 		"/v1/jobs":             {"post", "get"},
 		"/v1/jobs/{id}":        {"get"},
 		"/v1/jobs/{id}/cancel": {"post"},

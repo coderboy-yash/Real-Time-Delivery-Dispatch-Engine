@@ -44,6 +44,7 @@ type Fence struct {
 // Job is one pickup -> drop task.
 type Job struct {
 	ID             string
+	AppID          string
 	Source         string
 	Status         Status
 	Pickup, Drop   geo.LatLng
@@ -91,7 +92,7 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 // Pool exposes the pool (for the outbox publisher).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
-const jobColumns = `id, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
+const jobColumns = `id, app_id, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
 	coalesce(route_polyline, ''), coalesce(route_distance_m, 0), coalesce(route_duration_s, 0),
 	coalesce(rider_id, ''), coalesce(offer_id::text, ''), attempts, coalesce(pickup_eta_s, 0),
 	created_at, assigned_at, picked_up_at, finished_at, updated_at`
@@ -99,7 +100,7 @@ const jobColumns = `id, source, status, pickup_lat, pickup_lng, drop_lat, drop_l
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var status string
-	err := row.Scan(&j.ID, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
+	err := row.Scan(&j.ID, &j.AppID, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
 		&j.RegionID, &j.Partition, &j.RoutePolyline, &j.RouteDistanceM, &j.RouteDurationS, &j.RiderID, &j.OfferID,
 		&j.Attempts, &j.PickupETAS, &j.CreatedAt, &j.AssignedAt, &j.PickedUpAt, &j.FinishedAt, &j.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -111,7 +112,8 @@ func scanJob(row pgx.Row) (Job, error) {
 
 // NewJob is the input to CreateJob.
 type NewJob struct {
-	IdempotencyKey string // optional; a retry with the same key returns the original job
+	AppID          string // the app creating the job
+	IdempotencyKey string // optional; a retry with the same key (same app) returns the original job
 	Source         string
 	Pickup, Drop   geo.LatLng
 	RegionID       string
@@ -128,17 +130,18 @@ func (s *Store) CreateJob(ctx context.Context, in NewJob) (job Job, created bool
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		id := uuid.Must(uuid.NewV7()).String()
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO jobs (id, idempotency_key, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng,
+			INSERT INTO jobs (id, app_id, idempotency_key, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng,
 			                  region_id, partition, route_polyline, route_distance_m, route_duration_s)
-			VALUES ($1, nullif($2, ''), $3, 'SEARCHING', $4, $5, $6, $7, $8, $9, nullif($10, ''), nullif($11, 0), nullif($12, 0))
-			ON CONFLICT (idempotency_key) DO NOTHING`,
-			id, in.IdempotencyKey, in.Source, in.Pickup.Lat, in.Pickup.Lng, in.Drop.Lat, in.Drop.Lng,
+			VALUES ($1, $2, nullif($3, ''), $4, 'SEARCHING', $5, $6, $7, $8, $9, $10, nullif($11, ''), nullif($12, 0), nullif($13, 0))
+			ON CONFLICT (app_id, idempotency_key) DO NOTHING`,
+			id, in.AppID, in.IdempotencyKey, in.Source, in.Pickup.Lat, in.Pickup.Lng, in.Drop.Lat, in.Drop.Lng,
 			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS)
 		if err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}
 		if tag.RowsAffected() == 0 { // same idempotency key: return the original
-			job, err = scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+` FROM jobs WHERE idempotency_key = $1`, in.IdempotencyKey))
+			job, err = scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+` FROM jobs WHERE app_id = $1 AND idempotency_key = $2`,
+				in.AppID, in.IdempotencyKey))
 			return err
 		}
 		created = true
@@ -249,12 +252,13 @@ func (s *Store) BackfillPartitions(ctx context.Context, partitionOf func(regionI
 	return n, nil
 }
 
-// RecentJobs returns open jobs plus jobs that finished after `since`, for
-// the live console.
-func (s *Store) RecentJobs(ctx context.Context, since time.Time, limit int) ([]Job, error) {
+// RecentJobs returns open jobs plus jobs that finished after `since`, of
+// one app (or of all apps when appID is "", for the operator's console).
+func (s *Store) RecentJobs(ctx context.Context, appID string, since time.Time, limit int) ([]Job, error) {
 	return s.listJobs(ctx, `SELECT `+jobColumns+` FROM jobs
-		WHERE status IN ('SEARCHING', 'OFFERED', 'ASSIGNED', 'AT_PICKUP', 'PICKED_UP') OR updated_at > $1
-		ORDER BY created_at DESC LIMIT $2`, since, limit)
+		WHERE ($1 = '' OR app_id = $1)
+		  AND (status IN ('SEARCHING', 'OFFERED', 'ASSIGNED', 'AT_PICKUP', 'PICKED_UP') OR updated_at > $2)
+		ORDER BY created_at DESC LIMIT $3`, appID, since, limit)
 }
 
 func (s *Store) listJobs(ctx context.Context, sql string, args ...any) ([]Job, error) {

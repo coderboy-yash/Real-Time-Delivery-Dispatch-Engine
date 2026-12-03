@@ -8,6 +8,12 @@ info:
     fastest available rider by road time, offers the job, and tracks the
     trip to delivery.
 
+    **Authentication.** Send your app's **secret key** on every call:
+    `Authorization: Bearer sk_test_...`. Keys come from registering an app
+    (`POST /v1/apps`) and are shown once. A job is visible only to the app
+    that created it — other apps get 404. Each key is rate limited
+    (429 with `Retry-After`).
+
     **Guarantees**
     - Send an `Idempotency-Key` header: a retried create returns the
       original job instead of creating a second one.
@@ -17,7 +23,75 @@ servers:
   - url: http://127.0.0.1:8080
     description: Local sandbox
 
+security:
+  - secretKey: []
+
 paths:
+  /v1/apps:
+    post:
+      summary: Register an app (sandbox sign-up)
+      description: Returns the new app and its secret and publishable keys. **The keys are shown only once.**
+      operationId: registerApp
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, example: ForkFleet }
+                kind: { type: string, enum: [delivery, rides], default: delivery }
+      responses:
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  app: { $ref: "#/components/schemas/App" }
+                  keys:
+                    type: object
+                    properties:
+                      secretKey: { type: string, example: sk_test_... }
+                      publishableKey: { type: string, example: pk_test_... }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/app:
+    get:
+      summary: The calling app and its keys (prefixes only)
+      operationId: getApp
+      responses:
+        "200":
+          description: The app.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  app: { $ref: "#/components/schemas/App" }
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/KeyInfo" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /v1/keys/{id}/revoke:
+    post:
+      summary: Revoke one of the app's keys
+      operationId: revokeKey
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Revoked. }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /v1/jobs:
     post:
       summary: Create a job
@@ -99,6 +173,12 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
 
 components:
+  securitySchemes:
+    secretKey:
+      type: http
+      scheme: bearer
+      description: "Your app's secret key (sk_test_...). Server-side only — never ship it to a browser or app."
+
   parameters:
     JobID:
       name: id
@@ -118,6 +198,23 @@ components:
               error: { type: string, example: "pickup and drop must be inside the service area (Bengaluru)" }
 
   schemas:
+    App:
+      type: object
+      properties:
+        id: { type: string, example: app_7Hq2... }
+        name: { type: string }
+        kind: { type: string, enum: [delivery, rides] }
+        createdAt: { type: string, format: date-time }
+
+    KeyInfo:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [secret, publishable] }
+        prefix: { type: string, example: sk_test_7Hq2 }
+        createdAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+
     Point:
       type: object
       required: [lat, lng]

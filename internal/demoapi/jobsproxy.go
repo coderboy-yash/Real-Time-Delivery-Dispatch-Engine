@@ -15,12 +15,14 @@ import (
 // platform backend would call it.
 type JobsProxy struct {
 	baseURL string
+	apiKey  string // the sandbox app's secret key
 	http    *http.Client
 }
 
-// NewJobsProxy returns a proxy to the Jobs API at baseURL.
-func NewJobsProxy(baseURL string) *JobsProxy {
-	return &JobsProxy{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: 5 * time.Second}}
+// NewJobsProxy returns a proxy to the Jobs API at baseURL, calling it as the
+// app whose secret key is apiKey.
+func NewJobsProxy(baseURL, apiKey string) *JobsProxy {
+	return &JobsProxy{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, http: &http.Client{Timeout: 5 * time.Second}}
 }
 
 // Do calls the Jobs API and returns its status and body unchanged.
@@ -32,6 +34,7 @@ func (p *JobsProxy) Do(ctx context.Context, method, path string, body []byte) (i
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set("Authorization", "Bearer "+p.apiKey)
 	resp, err := p.http.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("jobs API: %w", err)

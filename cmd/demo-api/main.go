@@ -29,6 +29,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/demoapi"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
@@ -63,6 +64,7 @@ func mainErr() error {
 	simURL := env.String("SIMULATOR_URL", "http://127.0.0.1:8091")
 	valhallaURL := env.String("VALHALLA_URL", "http://localhost:8012")
 	jobsURL := env.String("JOBS_URL", "http://127.0.0.1:8080")
+	sandboxKey := env.String("DISPATCH_SANDBOX_KEY", apps.DevSandboxKey)
 	dsn := env.String("POSTGRES_DSN", "postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable")
 	gatewayAddr := env.String("GATEWAY_GRPC_ADDR", "127.0.0.1:9090")
 	locationMetrics := env.String("LOCATION_METRICS_URL", "http://127.0.0.1:9102/healthz")
@@ -152,7 +154,7 @@ func mainErr() error {
 		RiderStates: riderStates.States,
 		Cluster:     func(ctx context.Context) (any, error) { return cluster.View(ctx) },
 		Jobs: func(ctx context.Context) (any, error) {
-			list, err := jobStore.RecentJobs(ctx, time.Now().Add(-3*time.Minute), 150)
+			list, err := jobStore.RecentJobs(ctx, "", time.Now().Add(-3*time.Minute), 150) // operator view: all apps
 			if err != nil {
 				return nil, err
 			}
@@ -226,7 +228,7 @@ func mainErr() error {
 	defer closeStreams()
 
 	api := demoapi.New(wsShutdown, log, demoapi.Options{
-		Version: version, Hub: hub, Simulator: sim, Jobs: demoapi.NewJobsProxy(jobsURL), Cluster: cluster,
+		Version: version, Hub: hub, Simulator: sim, Jobs: demoapi.NewJobsProxy(jobsURL, sandboxKey), Cluster: cluster,
 	})
 	srv := &http.Server{
 		Handler:           api.Handler(),

@@ -22,12 +22,14 @@ type JobCreator interface {
 // JobsClient calls the Jobs API (POST /v1/jobs) like a platform backend would.
 type JobsClient struct {
 	baseURL string
+	apiKey  string
 	http    *http.Client
 }
 
-// NewJobsClient returns a client for the Jobs API at baseURL.
-func NewJobsClient(baseURL string) *JobsClient {
-	return &JobsClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: 5 * time.Second}}
+// NewJobsClient returns a client for the Jobs API at baseURL, calling it as
+// the app whose secret key is apiKey.
+func NewJobsClient(baseURL, apiKey string) *JobsClient {
+	return &JobsClient{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, http: &http.Client{Timeout: 5 * time.Second}}
 }
 
 // CreateJob creates one job, marked as coming from the simulator.
@@ -42,6 +44,7 @@ func (c *JobsClient) CreateJob(ctx context.Context, pickup, drop geo.LatLng) err
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err

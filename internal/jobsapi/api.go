@@ -1,11 +1,20 @@
 // Package jobsapi is the public Jobs API: how a platform's backend asks
 // Dispatch Engine to move something from a pickup point to a drop point.
 //
-//	POST /v1/jobs               create a job (Idempotency-Key header supported)
-//	GET  /v1/jobs               recent jobs
-//	GET  /v1/jobs/{id}          one job with its timeline
-//	POST /v1/jobs/{id}/cancel   cancel (before pickup)
-//	GET  /v1/openapi.yaml       this API as an OpenAPI 3.1 document
+// Every /v1 call except sign-up needs the app's SECRET key:
+//
+//	Authorization: Bearer sk_test_...
+//
+// Jobs are visible only to the app that created them.
+//
+//	POST /v1/apps                    register an app (sandbox sign-up); returns its keys ONCE
+//	GET  /v1/app                     the calling app and its keys (prefixes only)
+//	POST /v1/keys/{id}/revoke        revoke one of the app's keys
+//	POST /v1/jobs                    create a job (Idempotency-Key header supported)
+//	GET  /v1/jobs                    recent jobs
+//	GET  /v1/jobs/{id}               one job with its timeline
+//	POST /v1/jobs/{id}/cancel        cancel (before pickup)
+//	GET  /v1/openapi.yaml            this API as an OpenAPI 3.1 document
 package jobsapi
 
 import (
@@ -14,13 +23,17 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -36,24 +49,39 @@ type Router interface {
 
 // API serves the Jobs API.
 type API struct {
-	store  *jobs.Store
-	router Router
-	log    *slog.Logger
-	area   geo.BBox
+	store   *jobs.Store
+	apps    *apps.Store
+	limiter *ratelimit.Limiter // nil: no rate limit
+	signup  bool               // allow POST /v1/apps without credentials (sandbox)
+	router  Router
+	log     *slog.Logger
+	area    geo.BBox
 }
 
 // New returns the API.
-func New(store *jobs.Store, router Router, log *slog.Logger) *API {
-	return &API{store: store, router: router, log: log, area: geo.Bengaluru}
+// Options configures the API.
+type Options struct {
+	Apps        *apps.Store
+	Limiter     *ratelimit.Limiter // per-key rate limit; nil disables it
+	AllowSignup bool               // open sign-up (local sandbox only)
+}
+
+// New returns the API.
+func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API {
+	return &API{store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
+		router: router, log: log, area: geo.Bengaluru}
 }
 
 // Handler returns the routes.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/jobs", a.create)
-	mux.HandleFunc("GET /v1/jobs", a.list)
-	mux.HandleFunc("GET /v1/jobs/{id}", a.get)
-	mux.HandleFunc("POST /v1/jobs/{id}/cancel", a.cancel)
+	mux.HandleFunc("POST /v1/apps", a.register)
+	mux.HandleFunc("GET /v1/app", a.secret(a.whoami))
+	mux.HandleFunc("POST /v1/keys/{id}/revoke", a.secret(a.revokeKey))
+	mux.HandleFunc("POST /v1/jobs", a.secret(a.create))
+	mux.HandleFunc("GET /v1/jobs", a.secret(a.list))
+	mux.HandleFunc("GET /v1/jobs/{id}", a.secret(a.get))
+	mux.HandleFunc("POST /v1/jobs/{id}/cancel", a.secret(a.cancel))
 	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		_, _ = w.Write(OpenAPISpec)
@@ -122,6 +150,114 @@ func View(j jobs.Job) JobView {
 	return v
 }
 
+type callerKey struct{}
+
+func callerOf(r *http.Request) apps.Caller { return r.Context().Value(callerKey{}).(apps.Caller) }
+
+// secret wraps a handler: it requires a valid SECRET key and applies the
+// per-key rate limit. The calling app is put in the request context.
+func (a *API) secret(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || raw == "" {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="dispatch-engine"`)
+			writeError(w, http.StatusUnauthorized, "missing API key: send Authorization: Bearer sk_...")
+			return
+		}
+		caller, err := a.apps.Authenticate(r.Context(), raw)
+		if errors.Is(err, apps.ErrInvalidKey) {
+			writeError(w, http.StatusUnauthorized, "invalid or revoked API key")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not check API key")
+			return
+		}
+		if caller.KeyKind != apps.Secret {
+			writeError(w, http.StatusForbidden, "this endpoint needs a secret key (sk_...); publishable keys are for browsers")
+			return
+		}
+		if a.limiter != nil {
+			allowed, retry, err := a.limiter.Allow(r.Context(), caller.KeyID)
+			if err != nil {
+				a.log.Warn("rate limiter unavailable; allowing request", "error", err) // fail open: availability over strictness
+			} else if !allowed {
+				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retry.Seconds()))))
+				writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+				return
+			}
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
+	}
+}
+
+// register creates an app and returns its keys. The keys are never shown
+// again. Open only in the local sandbox (a real deployment would put this
+// behind a user account).
+func (a *API) register(w http.ResponseWriter, r *http.Request) {
+	if !a.signup {
+		writeError(w, http.StatusForbidden, "sign-up is disabled")
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	app, keys, err := a.apps.Create(r.Context(), req.Name, req.Kind)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"app":  app,
+		"keys": keys,
+		"note": "Store these keys now: they are shown only once.",
+	})
+}
+
+func (a *API) whoami(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	keys, err := a.apps.Keys(r.Context(), c.App.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list keys")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"app": c.App, "keys": keys})
+}
+
+func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if r.PathValue("id") == c.KeyID {
+		writeError(w, http.StatusConflict, "a key cannot revoke itself; use another secret key")
+		return
+	}
+	switch err := a.apps.Revoke(r.Context(), c.App.ID, r.PathValue("id")); {
+	case errors.Is(err, apps.ErrNotFound):
+		writeError(w, http.StatusNotFound, "key not found")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not revoke key")
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"revoked": r.PathValue("id")})
+	}
+}
+
+// ownJob loads a job only if it belongs to the caller's app. Another app's
+// job is reported as not found, so job IDs leak nothing across apps.
+func (a *API) ownJob(r *http.Request) (jobs.Job, error) {
+	job, err := a.store.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return jobs.Job{}, err
+	}
+	if job.AppID != callerOf(r).App.ID {
+		return jobs.Job{}, jobs.ErrNotFound
+	}
+	return job, nil
+}
+
 func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	var req CreateRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
@@ -153,6 +289,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := jobs.NewJob{
+		AppID:          callerOf(r).App.ID,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 		Source:         source,
 		Pickup:         pickup,
@@ -189,7 +326,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) get(w http.ResponseWriter, r *http.Request) {
-	job, err := a.store.Get(r.Context(), r.PathValue("id"))
+	job, err := a.ownJob(r)
 	if errors.Is(err, jobs.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "job not found")
 		return
@@ -213,7 +350,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	list, err := a.store.RecentJobs(r.Context(), time.Now().Add(-10*time.Minute), limit)
+	list, err := a.store.RecentJobs(r.Context(), callerOf(r).App.ID, time.Now().Add(-10*time.Minute), limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list jobs")
 		return
@@ -226,6 +363,14 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) cancel(w http.ResponseWriter, r *http.Request) {
+	if _, err := a.ownJob(r); err != nil {
+		if errors.Is(err, jobs.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "job not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not load job")
+		}
+		return
+	}
 	before, err := a.store.CancelJob(r.Context(), r.PathValue("id"))
 	switch {
 	case errors.Is(err, jobs.ErrNotFound):
