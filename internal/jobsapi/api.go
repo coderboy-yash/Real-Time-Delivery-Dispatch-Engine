@@ -14,6 +14,13 @@
 //	GET  /v1/jobs                    recent jobs
 //	GET  /v1/jobs/{id}               one job with its timeline
 //	POST /v1/jobs/{id}/cancel        cancel (before pickup)
+//	POST /v1/agents                  add an agent; returns its login token
+//	POST /v1/agents/bulk             create or update agents by externalId (≤ 500)
+//	GET  /v1/agents                  the app's agents with live status and position
+//	GET  /v1/agents/{id}             one agent
+//	POST /v1/agents/{id}/token       issue a new login token
+//	POST /v1/agents/{id}/deactivate  block at once (disconnects; no more offers)
+//	POST /v1/agents/{id}/activate    allow again
 //	GET  /v1/openapi.yaml            this API as an OpenAPI 3.1 document
 package jobsapi
 
@@ -29,9 +36,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
@@ -49,19 +59,24 @@ type Router interface {
 
 // API serves the Jobs API.
 type API struct {
-	store   *jobs.Store
-	apps    *apps.Store
-	limiter *ratelimit.Limiter // nil: no rate limit
-	signup  bool               // allow POST /v1/apps without credentials (sandbox)
-	router  Router
-	log     *slog.Logger
-	area    geo.BBox
+	store     *jobs.Store
+	apps      *apps.Store
+	limiter   *ratelimit.Limiter // nil: no rate limit
+	signup    bool               // allow POST /v1/apps without credentials (sandbox)
+	agents    *agents.Store
+	locations *location.Store  // live agent positions (optional)
+	riders    *dispatch.Riders // live agent states (optional)
+	router    Router
+	log       *slog.Logger
+	area      geo.BBox
 }
 
-// New returns the API.
 // Options configures the API.
 type Options struct {
 	Apps        *apps.Store
+	Agents      *agents.Store
+	Locations   *location.Store    // optional: live agent positions
+	Riders      *dispatch.Riders   // optional: live agent states
 	Limiter     *ratelimit.Limiter // per-key rate limit; nil disables it
 	AllowSignup bool               // open sign-up (local sandbox only)
 }
@@ -69,6 +84,7 @@ type Options struct {
 // New returns the API.
 func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API {
 	return &API{store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
+		agents: opts.Agents, locations: opts.Locations, riders: opts.Riders,
 		router: router, log: log, area: geo.Bengaluru}
 }
 
@@ -82,6 +98,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/jobs", a.secret(a.list))
 	mux.HandleFunc("GET /v1/jobs/{id}", a.secret(a.get))
 	mux.HandleFunc("POST /v1/jobs/{id}/cancel", a.secret(a.cancel))
+	if a.agents != nil {
+		a.agentRoutes(mux)
+	}
 	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		_, _ = w.Write(OpenAPISpec)

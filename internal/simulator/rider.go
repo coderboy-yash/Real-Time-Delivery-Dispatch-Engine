@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	geov1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/geo/v1"
@@ -44,6 +46,7 @@ type riderConfig struct {
 // like a rider's phone app.
 type rider struct {
 	id       string
+	token    string
 	index    int
 	rng      *rand.Rand // used only by the rider's own goroutine
 	interval time.Duration
@@ -53,10 +56,11 @@ type rider struct {
 	heading float64
 }
 
-func newRider(index int, seed uint64, cfg *riderConfig) *rider {
+func newRider(index int, seed uint64, cred Credential, cfg *riderConfig) *rider {
 	rng := rand.New(rand.NewPCG(seed, uint64(index)))
 	r := &rider{
-		id:       riderID(index),
+		id:       cred.ID,
+		token:    cred.Token,
 		index:    index,
 		rng:      rng,
 		interval: time.Duration(2000+rng.IntN(3000)) * time.Millisecond, // 2–5 s
@@ -76,13 +80,29 @@ func (r *rider) run(ctx context.Context) {
 		}
 		r.cfg.onFailure()
 		r.cfg.log.Debug("rider stream ended, reconnecting", "rider_id", r.id, "error", err)
+		wait := backoff + time.Duration(r.rng.IntN(500))*time.Millisecond
+		switch status.Code(err) {
+		case codes.PermissionDenied, codes.Unauthenticated:
+			// Deactivated by the app, or a bad token: like a real rider app,
+			// don't hammer the server; check back occasionally.
+			wait = 30 * time.Second
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(backoff + time.Duration(r.rng.IntN(500))*time.Millisecond):
+		case <-time.After(wait):
 		}
 		backoff = min(backoff*2, 10*time.Second)
 	}
+}
+
+// hello identifies the rider: by its agent token, or by bare ID when the
+// fleet runs anonymously (local tests).
+func (r *rider) hello() *riderv1.Hello {
+	if r.token != "" {
+		return &riderv1.Hello{AgentToken: r.token}
+	}
+	return &riderv1.Hello{RiderId: r.id}
 }
 
 // trip is a planned route and the real-world speed to drive it at (m/s).
@@ -135,7 +155,7 @@ func (r *rider) session(ctx context.Context) error {
 		return err
 	}
 	if err := stream.Send(&riderv1.ConnectRequest{Payload: &riderv1.ConnectRequest_Hello{
-		Hello: &riderv1.Hello{RiderId: r.id},
+		Hello: r.hello(),
 	}}); err != nil {
 		return err
 	}

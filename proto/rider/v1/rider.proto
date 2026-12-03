@@ -35,9 +35,14 @@ message ConnectResponse {
   }
 }
 
-// Must be the first message on a stream.
+// Must be the first message on a stream. A rider app sends its agent token
+// (issued by the platform when the agent was added); the token identifies
+// both the agent and the app it belongs to.
 message Hello {
+  // Development only: an unauthenticated rider ID, accepted only when the
+  // gateway runs with anonymous riders enabled (local sandbox and tests).
   string rider_id = 1;
+  string agent_token = 2;
 }
 
 message LocationUpdate {

@@ -67,7 +67,9 @@ lint: ## Run Go linters
 
 .PHONY: test
 test: ## Run all Go tests with the race detector
-	go test -race ./...
+	# -p 2: many packages start their own Postgres/Valkey/Kafka containers;
+	# all at once overload a laptop's Docker VM and timing-based tests flake.
+	go test -race -p 2 ./...
 
 .PHONY: build
 build: ## Build all Go services into bin/

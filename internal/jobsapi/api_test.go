@@ -14,10 +14,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -28,6 +32,14 @@ func (noRoute) Route(context.Context, geo.LatLng, geo.LatLng, string) (valhalla.
 }
 
 func newServer(t *testing.T) (*httptest.Server, *apps.Store) {
+	t.Helper()
+	srv, appStore, _ := newServerWithValkey(t)
+	return srv, appStore
+}
+
+var testTokenSecret = []byte("jobsapi-test-secret")
+
+func newServerWithValkey(t *testing.T) (*httptest.Server, *apps.Store, valkey.Client) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("needs Docker; skipped with -short")
@@ -51,12 +63,30 @@ func newServer(t *testing.T) (*httptest.Server, *apps.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	vkC, err := testcontainers.Run(ctx, "valkey/valkey:8.1-alpine",
+		testcontainers.WithExposedPorts("6379/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort("6379/tcp")))
+	testcontainers.CleanupContainer(t, vkC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vkAddr, _ := vkC.PortEndpoint(ctx, "6379/tcp", "")
+	vk, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{vkAddr}, DisableCache: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(vk.Close)
+
 	appStore := apps.NewStore(pool)
-	api := New(jobs.NewStore(pool), noRoute{}, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Options{Apps: appStore, AllowSignup: true})
+	api := New(jobs.NewStore(pool), noRoute{}, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{
+		Apps: appStore, AllowSignup: true,
+		Agents:    agents.NewStore(pool, vk, testTokenSecret),
+		Locations: location.NewStore(vk),
+		Riders:    dispatch.NewRiders(vk),
+	})
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
-	return srv, appStore
+	return srv, appStore, vk
 }
 
 func call(t *testing.T, srv *httptest.Server, method, path, key string, body any, headers ...string) (int, map[string]any) {

@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Dispatch Engine — Jobs API
+  title: Dispatch Engine — Jobs & Agents API
   version: "1.0"
   description: |
     How a platform's backend asks Dispatch Engine to move something (or
@@ -19,6 +19,10 @@ info:
       original job instead of creating a second one.
     - A rider never has two active jobs (enforced by the database).
     - Every status change is recorded in the job's timeline.
+    - Jobs are offered only to the creating app's own agents.
+
+    **Agents** are your riders. Add them here, give each its login token,
+    and your rider app connects to the Rider Stream with that token.
 servers:
   - url: http://127.0.0.1:8080
     description: Local sandbox
@@ -172,6 +176,142 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /v1/agents:
+    post:
+      summary: Add an agent (returns its login token)
+      operationId: createAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewAgent" }
+      responses:
+        "201":
+          description: Created. Hand `token` to the agent's app; it connects to the Rider Stream with it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    get:
+      summary: List your agents with live status and position
+      operationId: listAgents
+      responses:
+        "200":
+          description: Every agent of the calling app, oldest first, and how many are in each status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  agents:
+                    type: array
+                    items: { $ref: "#/components/schemas/Agent" }
+                  counts:
+                    type: object
+                    additionalProperties: { type: integer }
+                    example: { available: 41, on_job: 12, offline: 7 }
+
+  /v1/agents/bulk:
+    post:
+      summary: Create or update up to 500 agents by externalId
+      operationId: upsertAgents
+      description: |
+        Sync your existing rider list in one call. Agents are matched on
+        `externalId` (required here): new ones are created, existing ones
+        updated. Every agent in the response carries a fresh token. All or
+        nothing: one invalid agent fails the whole call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agents]
+              properties:
+                agents:
+                  type: array
+                  maxItems: 500
+                  items: { $ref: "#/components/schemas/NewAgent" }
+      responses:
+        "200":
+          description: The agents, in request order, each with a token.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  agents:
+                    type: array
+                    items: { $ref: "#/components/schemas/Agent" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/agents/{id}:
+    get:
+      summary: Get one agent
+      operationId: getAgent
+      parameters:
+        - { $ref: "#/components/parameters/AgentID" }
+      responses:
+        "200":
+          description: The agent.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/agents/{id}/token:
+    post:
+      summary: Issue a new login token
+      operationId: issueAgentToken
+      description: For a new phone or a lost token. Older tokens stay valid until they expire — deactivate the agent to block them all.
+      parameters:
+        - { $ref: "#/components/parameters/AgentID" }
+      responses:
+        "200":
+          description: A fresh token (valid 30 days).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  agentId: { type: string }
+                  token: { type: string, example: at_eyJhIjoi... }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /v1/agents/{id}/deactivate:
+    post:
+      summary: Deactivate an agent (takes effect at once)
+      operationId: deactivateAgent
+      description: |
+        The agent is disconnected from the Rider Stream within a second, its
+        tokens stop working, and it receives no more offers. A trip already
+        in progress can still be completed by your support team.
+      parameters:
+        - { $ref: "#/components/parameters/AgentID" }
+      responses:
+        "200":
+          description: Deactivated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/agents/{id}/activate:
+    post:
+      summary: Activate an agent again
+      operationId: activateAgent
+      parameters:
+        - { $ref: "#/components/parameters/AgentID" }
+      responses:
+        "200":
+          description: Active. Issue a new token if the old ones expired.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agent" }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     secretKey:
@@ -185,6 +325,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+
+    AgentID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, example: agt_k2m9x0q7c1v3bz }
 
   responses:
     Error:
@@ -214,6 +360,33 @@ components:
         prefix: { type: string, example: sk_test_7Hq2 }
         createdAt: { type: string, format: date-time }
         revokedAt: { type: string, format: date-time }
+
+    NewAgent:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 80, example: Ravi Kumar }
+        phone: { type: string, maxLength: 30, example: "+91 90000 00001" }
+        vehicle: { type: string, enum: [bicycle, bike, scooter, car], default: bike }
+        externalId: { type: string, maxLength: 100, description: "Your own ID for this agent; unique within your app.", example: rider-17 }
+
+    Agent:
+      type: object
+      properties:
+        id: { type: string, example: agt_k2m9x0q7c1v3bz, description: "Also the riderId on jobs and offers." }
+        externalId: { type: string }
+        name: { type: string }
+        phone: { type: string }
+        vehicle: { type: string, enum: [bicycle, bike, scooter, car] }
+        active: { type: boolean }
+        status:
+          type: string
+          enum: [offline, available, offered, on_job, deactivated]
+          description: Live state. `offline` until the agent's app connects and reports a location.
+        position: { $ref: "#/components/schemas/Point" }
+        token: { type: string, description: "Only in responses that just issued one. Store it on the agent's device." }
+        createdAt: { type: string, format: date-time }
+        deactivatedAt: { type: string, format: date-time }
 
     Point:
       type: object

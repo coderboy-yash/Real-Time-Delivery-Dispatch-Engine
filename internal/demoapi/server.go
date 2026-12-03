@@ -109,6 +109,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /ws", s.handleWS)
 	mux.HandleFunc("POST /api/simulator", s.handleSetSimulator)
 	mux.HandleFunc("POST /api/simulator/jobs-rate", s.handleJobsRate)
+	mux.HandleFunc("GET /api/partner/fleet", s.handlePartnerFleet)
+	mux.HandleFunc("POST /api/partner/fleet", s.handlePartnerFleet)
 	mux.HandleFunc("POST /api/jobs", s.handleCreateJob)
 	mux.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.handleCancelJob)
@@ -313,6 +315,39 @@ func (s *Server) jobsConfigured(w http.ResponseWriter) bool {
 
 // writeAllowed applies the CSRF rules (see handleSetSimulator) to any
 // state-changing request.
+// FleetProxy forwards Partner Console fleet requests to the simulator.
+type FleetProxy interface {
+	Fleet(ctx context.Context, method, authorization string, body io.Reader) (int, []byte, error)
+}
+
+// handlePartnerFleet lets a platform run simulated riders as its OWN agents
+// (Partner Console → Agents → Simulate). The app's secret key is passed
+// through; the simulator provisions agents with it via the public API.
+func (s *Server) handlePartnerFleet(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && !s.writeAllowed(w, r) {
+		return
+	}
+	proxy, ok := s.sim.(FleetProxy)
+	if !ok {
+		http.Error(w, "simulator control not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var body io.Reader
+	if r.Method == http.MethodPost {
+		body = http.MaxBytesReader(w, r.Body, 1024)
+	}
+	code, out, err := proxy.Fleet(r.Context(), r.Method, r.Header.Get("Authorization"), body)
+	if err != nil {
+		http.Error(w, "simulator not running", http.StatusServiceUnavailable)
+		return
+	}
+	if code == http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(code)
+	_, _ = w.Write(out)
+}
+
 func (s *Server) writeAllowed(w http.ResponseWriter, r *http.Request) bool {
 	if !allowedOrigin(r.Header.Get("Origin")) || r.Header.Get("Content-Type") != "application/json" {
 		http.Error(w, "forbidden", http.StatusForbidden)

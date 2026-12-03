@@ -5,13 +5,14 @@
 //	GATEWAY_ADDR       gateway gRPC address (default 127.0.0.1:9090)
 //	VALHALLA_URL       default http://localhost:8012
 //	SIM_CONTROL_ADDR   control API, loopback only (default 127.0.0.1:8091)
-//	SIM_RIDERS         riders to start with (default 0, max 1000; set from the UI)
+//	SIM_RIDERS         sandbox riders to start with (default 0; all fleets max 1000)
 //	SIM_SEED           random seed (default 1)
 //	SIM_RAMP_PER_SEC   riders started per second (default 50)
 //	SIM_CONNS          gRPC connections to spread riders over (default 8)
 //	SIM_SPEED          simulation speed, 1 = real time (default 3)
 //	SIM_JOBS_PER_MIN   automatic jobs per minute (default 0; set from the UI)
-//	JOBS_URL           Jobs API (default http://127.0.0.1:8080)
+//	JOBS_URL           public API: agents and jobs are created through it
+//	                   (default http://127.0.0.1:8080)
 //	LOG_LEVEL          debug | info | warn | error (default info)
 package main
 
@@ -78,16 +79,19 @@ func mainErr() error {
 		conns[i] = conn
 	}
 
-	fleet := simulator.NewFleet(simulator.Options{
+	// Riders log in as real agents of their app, created through the public
+	// Agents API — the same path a platform's own rider app takes.
+	manager := simulator.NewManager(simulator.Options{
 		Router:        valhalla.New(valhallaURL, 10*time.Second),
 		Conns:         conns,
 		Log:           log,
 		RampPerSecond: ramp,
 		Speed:         float64(speed),
-		Jobs:          simulator.NewJobsClient(jobsURL, jobsKey),
-	})
-	fleet.SetJobsPerMinute(jobsPerMin)
-	fleet.SetTarget(min(riders, simulator.MaxRiders), uint64(seed))
+	}, jobsURL, jobsKey)
+	manager.Sandbox().SetJobsPerMinute(jobsPerMin)
+	if err := manager.SetSandbox(min(riders, simulator.MaxRiders), uint64(seed)); err != nil {
+		return err
+	}
 
 	ln, err := net.Listen("tcp", controlAddr)
 	if err != nil {
@@ -95,6 +99,6 @@ func mainErr() error {
 	}
 	log.Info("simulator started", "control", ln.Addr().String(), "gateway", gatewayAddr, "riders", riders)
 
-	srv := &http.Server{Handler: fleet.Handler(), ReadHeaderTimeout: 5 * time.Second}
-	return run.Run(ctx, log, fleet.Run, fleet.RunJobs, run.HTTPServer(srv, ln, 5*time.Second))
+	srv := &http.Server{Handler: manager.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	return run.Run(ctx, log, manager.Run, run.HTTPServer(srv, ln, 5*time.Second))
 }

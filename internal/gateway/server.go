@@ -23,6 +23,7 @@ import (
 	eventsv1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/events/v1"
 	geov1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/geo/v1"
 	riderv1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/rider/v1"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 )
 
@@ -33,15 +34,23 @@ type Publisher interface {
 	PublishRiderEvent(ctx context.Context, riderID string, ev *eventsv1.RiderEvent) error
 }
 
+// AgentChecker says whether an agent was deactivated by its app.
+type AgentChecker interface {
+	IsInactive(ctx context.Context, agentID string) (bool, error)
+}
+
 // Options tunes the server. Zero values get sensible defaults.
 type Options struct {
-	HelloTimeout time.Duration // how long a new stream has to say Hello (5s)
-	MaxFuture    time.Duration // reject fixes dated further ahead (30s; clock skew)
-	MaxAge       time.Duration // reject fixes older than this (60s; useless)
-	RatePerSec   float64       // sustained updates per rider (2/s)
-	Burst        int           // short bursts allowed (4)
-	Area         geo.BBox      // service area (Bengaluru)
-	Now          func() time.Time
+	TokenSecret    []byte        // verifies agent tokens; required unless only anonymous riders are allowed
+	Agents         AgentChecker  // deny-list of deactivated agents (optional)
+	AllowAnonymous bool          // accept Hello{rider_id} without a token, as the sandbox app (dev/tests only)
+	HelloTimeout   time.Duration // how long a new stream has to say Hello (5s)
+	MaxFuture      time.Duration // reject fixes dated further ahead (30s; clock skew)
+	MaxAge         time.Duration // reject fixes older than this (60s; useless)
+	RatePerSec     float64       // sustained updates per rider (2/s)
+	Burst          int           // short bursts allowed (4)
+	Area           geo.BBox      // service area (Bengaluru)
+	Now            func() time.Time
 }
 
 func (o *Options) defaults() {
@@ -104,11 +113,11 @@ const (
 func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 	ctx := stream.Context()
 
-	riderID, err := s.awaitHello(stream)
+	appID, riderID, err := s.awaitHello(stream)
 	if err != nil {
 		return err
 	}
-	log := s.log.With("rider_id", riderID)
+	log := s.log.With("rider_id", riderID, "app_id", appID)
 	s.m.connected.Inc()
 	defer s.m.connected.Dec()
 	inbox := s.inboxes.Register(riderID)
@@ -148,8 +157,10 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 			}
 			return err
 		case msg := <-msgs:
-			s.handle(ctx, log, riderID, limiter, msg)
-		case out := <-inbox:
+			s.handle(ctx, log, appID, riderID, limiter, msg)
+		case <-inbox.Kicked:
+			return status.Error(codes.PermissionDenied, "agent deactivated by its app")
+		case out := <-inbox.Messages:
 			// Only this loop sends on the stream: gRPC streams are not safe
 			// for concurrent Send.
 			if err := stream.Send(out); err != nil {
@@ -160,7 +171,10 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 	}
 }
 
-func (s *Server) awaitHello(stream riderv1.RiderService_ConnectServer) (string, error) {
+// awaitHello waits for the first message and authenticates the rider:
+// a signed agent token (normal), or a bare rider ID when anonymous riders
+// are allowed (sandbox app; local development and tests only).
+func (s *Server) awaitHello(stream riderv1.RiderService_ConnectServer) (appID, riderID string, err error) {
 	type result struct {
 		msg *riderv1.ConnectRequest
 		err error
@@ -174,28 +188,54 @@ func (s *Server) awaitHello(stream riderv1.RiderService_ConnectServer) (string, 
 	select {
 	case r := <-first:
 		if r.err != nil {
-			return "", r.err
+			return "", "", r.err
 		}
 		hello := r.msg.GetHello()
-		if hello == nil || hello.GetRiderId() == "" {
-			return "", status.Error(codes.InvalidArgument, "first message must be Hello with a rider_id")
+		switch {
+		case hello == nil:
+			return "", "", status.Error(codes.InvalidArgument, "first message must be Hello")
+		case hello.GetAgentToken() != "":
+			return s.authenticate(stream.Context(), hello.GetAgentToken())
+		case hello.GetRiderId() != "" && s.opts.AllowAnonymous:
+			return "app_sandbox", hello.GetRiderId(), nil
+		default:
+			return "", "", status.Error(codes.Unauthenticated, "Hello needs an agent_token")
 		}
-		return hello.GetRiderId(), nil
 	case <-time.After(s.opts.HelloTimeout):
-		return "", status.Error(codes.DeadlineExceeded, "no Hello received in time")
+		return "", "", status.Error(codes.DeadlineExceeded, "no Hello received in time")
 	case <-s.shutdown.Done():
-		return "", status.Error(codes.Unavailable, "gateway shutting down; reconnect")
+		return "", "", status.Error(codes.Unavailable, "gateway shutting down; reconnect")
 	}
 }
 
-func (s *Server) handle(ctx context.Context, log *slog.Logger, riderID string, limiter *rate.Limiter, msg *riderv1.ConnectRequest) {
+func (s *Server) authenticate(ctx context.Context, token string) (appID, riderID string, err error) {
+	claims, err := agents.Verify(s.opts.TokenSecret, token, s.opts.Now())
+	if errors.Is(err, agents.ErrTokenExpired) {
+		return "", "", status.Error(codes.Unauthenticated, "agent token expired; ask the platform for a new one")
+	}
+	if err != nil {
+		return "", "", status.Error(codes.Unauthenticated, "invalid agent token")
+	}
+	if s.opts.Agents != nil {
+		inactive, err := s.opts.Agents.IsInactive(ctx, claims.AgentID)
+		if err != nil {
+			return "", "", status.Error(codes.Unavailable, "could not check agent; retry")
+		}
+		if inactive {
+			return "", "", status.Error(codes.PermissionDenied, "agent deactivated by its app")
+		}
+	}
+	return claims.AppID, claims.AgentID, nil
+}
+
+func (s *Server) handle(ctx context.Context, log *slog.Logger, appID, riderID string, limiter *rate.Limiter, msg *riderv1.ConnectRequest) {
 	switch p := msg.GetPayload().(type) {
 	case *riderv1.ConnectRequest_Location:
 		if !limiter.Allow() {
 			s.m.rejected.WithLabelValues(reasonRateLimited).Inc()
 			return
 		}
-		ev, reason := s.toEvent(riderID, p.Location)
+		ev, reason := s.toEvent(appID, riderID, p.Location)
 		if reason != "" {
 			s.m.rejected.WithLabelValues(reason).Inc()
 			log.Debug("location rejected", "reason", reason)
@@ -254,7 +294,7 @@ func (s *Server) publishRiderEvent(ctx context.Context, log *slog.Logger, riderI
 
 // toEvent validates an update and turns it into an event. It returns a
 // non-empty reason when the update must be dropped.
-func (s *Server) toEvent(riderID string, u *riderv1.LocationUpdate) (*eventsv1.RiderLocationReported, string) {
+func (s *Server) toEvent(appID, riderID string, u *riderv1.LocationUpdate) (*eventsv1.RiderLocationReported, string) {
 	pos := u.GetPosition()
 	if pos == nil || u.GetRecordedAt() == nil {
 		return nil, reasonBadMessage
@@ -280,6 +320,7 @@ func (s *Server) toEvent(riderID string, u *riderv1.LocationUpdate) (*eventsv1.R
 
 	return &eventsv1.RiderLocationReported{
 		EventId:        uuid.Must(uuid.NewV7()).String(),
+		AppId:          appID,
 		RiderId:        riderID,
 		RegionId:       string(region),
 		Position:       &geov1.LatLng{Lat: p.Lat, Lng: p.Lng},

@@ -7,6 +7,9 @@
 //	METRICS_ADDR          /metrics and /healthz (default 127.0.0.1:9101)
 //	KAFKA_BROKERS         comma-separated (default localhost:19092)
 //	VALKEY_ADDR           for rider inboxes (default localhost:16379)
+//	AGENT_TOKEN_SECRET    verifies agent tokens (default: a dev-only secret)
+//	ALLOW_ANONYMOUS       accept Hello{rider_id} without a token, as the sandbox
+//	                      app (default false; local tests only)
 //	RIDER_RATE_PER_SEC    sustained updates per rider (default 2)
 //	RIDER_BURST           burst size per rider (default 4)
 //	LOG_LEVEL             debug | info | warn | error (default info)
@@ -28,6 +31,7 @@ import (
 	"google.golang.org/grpc/reflection"
 
 	riderv1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/rider/v1"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/gateway"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/config"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
@@ -51,6 +55,8 @@ func mainErr() error {
 	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
 	ratePerSec := env.Int("RIDER_RATE_PER_SEC", 2)
 	burst := env.Int("RIDER_BURST", 4)
+	tokenSecret := env.String("AGENT_TOKEN_SECRET", agents.DevTokenSecret)
+	allowAnonymous := env.Bool("ALLOW_ANONYMOUS", false)
 	levelName := env.String("LOG_LEVEL", "info")
 	shutdownTimeout := env.Duration("SHUTDOWN_TIMEOUT", 10*time.Second)
 	if err := env.Err(); err != nil {
@@ -88,9 +94,15 @@ func mainErr() error {
 	streamsCtx, endStreams := context.WithCancel(context.Background())
 	defer endStreams()
 	srv := gateway.New(streamsCtx, log, pub, reg, gateway.Options{
-		RatePerSec: float64(ratePerSec),
-		Burst:      burst,
+		RatePerSec:     float64(ratePerSec),
+		Burst:          burst,
+		TokenSecret:    []byte(tokenSecret),
+		Agents:         agents.NewDenyList(vk),
+		AllowAnonymous: allowAnonymous,
 	})
+	if tokenSecret == agents.DevTokenSecret {
+		log.Warn("using the development agent-token secret; set AGENT_TOKEN_SECRET outside local development")
+	}
 
 	grpcServer := grpc.NewServer(
 		// Detect dead rider connections (phone lost signal) within ~30s.

@@ -55,6 +55,22 @@ riders).
 See [docs/decisions/0001-architecture.md](docs/decisions/0001-architecture.md).
 Every major design choice has a short note in [docs/decisions/](docs/decisions/).
 
+### Platform: each app's own agents
+
+- Platforms register their riders as **agents** (`POST /v1/agents`, or bulk
+  upsert by their own ID) and get a signed, expiring **login token** per
+  agent (HMAC-SHA256). The gateway takes app and rider identity from the
+  token, never from the client.
+- **Isolation by construction:** live positions are indexed per app
+  (`geo:<app>:<region>`), so dispatch only ever looks at the job's own
+  app's riders. Tested with another app's rider 30 m from the pickup.
+- **Instant deactivation:** a Valkey deny-list plus a pub/sub kick closes the
+  agent's stream within a second.
+- The simulator provisions its riders through the same public API and logs in
+  with their tokens; any app can run a simulated fleet from the Partner
+  Console → Agents.
+- Details: [0009](docs/decisions/0009-agents-and-tenant-isolation.md).
+
 ### Phase 3: several dispatch instances
 
 - `job-events` is keyed by zone; each dispatch instance owns some of its

@@ -3,31 +3,15 @@ import {
   Map as MapLibreMap,
   NavigationControl,
   ScaleControl,
-  addProtocol,
-  setWorkerUrl,
   type GeoJSONSource,
   type MapMouseEvent,
 } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-// MapLibre parses map tiles in a background Web Worker loaded from a
-// separate file. Vite's dependency pre-bundling moves MapLibre's main file
-// but not the worker, so MapLibre can't find it on its own. Importing the
-// worker with "?url" makes Vite serve it (dev) and copy it (build), and
-// tells us its real URL.
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { Protocol } from "pmtiles";
+import "./setup";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { BENGALURU_BOUNDS, BENGALURU_CENTER, cityStyle } from "./style";
 import type { Job, Point, RidersSnapshot, Zone } from "../live/messages";
 import { instanceColor } from "../lib/instanceColors";
 import { decodePolyline } from "../lib/polyline";
-
-setWorkerUrl(workerUrl);
-
-// Teach MapLibre to read "pmtiles://" URLs: it fetches only the byte ranges
-// of the single local .pmtiles file that the current view needs.
-const pmtiles = new Protocol();
-addProtocol("pmtiles", pmtiles.tile);
 
 export type Draft = { pickup: Point | null; drop: Point | null };
 

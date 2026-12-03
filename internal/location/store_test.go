@@ -48,9 +48,11 @@ var (
 	wfRegion, _ = geo.RegionOf(whitefield)
 )
 
+const testApp = "app_test"
+
 func update(rider string, p geo.LatLng, recorded time.Time) Update {
 	region, _ := geo.RegionOf(p)
-	return Update{RiderID: rider, Lat: p.Lat, Lng: p.Lng, Region: string(region),
+	return Update{AppID: testApp, RiderID: rider, Lat: p.Lat, Lng: p.Lng, Region: string(region),
 		RecordedAt: recorded, ReceivedAt: recorded}
 }
 
@@ -65,7 +67,7 @@ func apply(t *testing.T, s *Store, u Update) Result {
 
 func ridersIn(t *testing.T, s *Store, region geo.RegionID) []string {
 	t.Helper()
-	riders, err := s.RidersInRegion(context.Background(), string(region))
+	riders, err := s.RidersInRegion(context.Background(), testApp, string(region))
 	if err != nil {
 		t.Fatal(err)
 	}

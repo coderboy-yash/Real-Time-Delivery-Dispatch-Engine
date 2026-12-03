@@ -12,6 +12,7 @@
 //	RATE_PER_SEC    requests per second per API key (default 20, bursts of 2x)
 //	ALLOW_SIGNUP    open app sign-up via POST /v1/apps (default true: local sandbox)
 //	DISPATCH_SANDBOX_KEY  secret key seeded for the local sandbox app
+//	AGENT_TOKEN_SECRET  signs agent tokens; must match the gateway's (default: dev-only)
 //	LOG_LEVEL       debug | info | warn | error (default info)
 package main
 
@@ -26,9 +27,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobsapi"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/outbox"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/config"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
@@ -60,6 +64,7 @@ func mainErr() error {
 	ratePerSec := env.Int("RATE_PER_SEC", 20)
 	allowSignup := env.Bool("ALLOW_SIGNUP", true)
 	sandboxKey := env.String("DISPATCH_SANDBOX_KEY", apps.DevSandboxKey)
+	tokenSecret := env.String("AGENT_TOKEN_SECRET", agents.DevTokenSecret)
 	levelName := env.String("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
 		return err
@@ -110,6 +115,9 @@ func mainErr() error {
 		Apps:        appStore,
 		Limiter:     ratelimit.New(vk, float64(ratePerSec), 2*ratePerSec),
 		AllowSignup: allowSignup,
+		Agents:      agents.NewStore(pool, vk, []byte(tokenSecret)),
+		Locations:   location.NewStore(vk),
+		Riders:      dispatch.NewRiders(vk),
 	})
 	publisher := outbox.New(pool, producer, log, reg, 50*time.Millisecond)
 

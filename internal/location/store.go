@@ -1,12 +1,13 @@
 // Package location keeps every online rider's latest position in Valkey,
 // indexed by region for fast "riders near this point" searches.
 //
-// Valkey layout:
+// Valkey layout — each app's riders are indexed separately, so one app's
+// searches can never see another app's riders:
 //
-//	rider:<id>           HASH  lat, lng, ts (device ms), region, seen (server ms)
-//	geo:region:<region>  GEO   riders currently in that region
-//	riders:seen          ZSET  rider -> last time the server heard from them
-//	geo:regions          SET   regions that have (had) riders
+//	rider:<id>            HASH  lat, lng, ts (device ms), region, app, gk (its geo key), seen (server ms)
+//	geo:<app>:<region>    GEO   that app's riders currently in that region
+//	riders:seen           ZSET  rider -> last time the server heard from them
+//	geo:keys              SET   every geo:<app>:<region> key that has (had) riders
 //
 // See docs/decisions/0005.
 package location
@@ -15,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -22,17 +24,18 @@ import (
 
 // Key names.
 const (
-	keyRiderPrefix  = "rider:"
-	keyRegionPrefix = "geo:region:"
-	keySeen         = "riders:seen"
-	keyRegions      = "geo:regions"
+	keyRiderPrefix = "rider:"
+	keyGeoPrefix   = "geo:"
+	keySeen        = "riders:seen"
+	keyGeoKeys     = "geo:keys"
 )
 
-// RegionKey is the GEO key holding the riders of one region.
-func RegionKey(region string) string { return keyRegionPrefix + region }
+// RegionKey is the GEO key holding one app's riders in one region.
+func RegionKey(appID, region string) string { return keyGeoPrefix + appID + ":" + region }
 
 // Update is one rider position to store.
 type Update struct {
+	AppID      string
 	RiderID    string
 	Lat, Lng   float64
 	Region     string
@@ -58,9 +61,9 @@ const (
 // KEYS. That is fine on a single Valkey node; a Valkey Cluster would need
 // every key declared up front (and in one hash slot).
 var applyScript = valkey.NewLuaScript(`
-local rider_key, seen_key, regions_key = KEYS[1], KEYS[2], KEYS[3]
-local id, lat, lng, ts, region, seen, prefix =
-  ARGV[1], ARGV[2], ARGV[3], tonumber(ARGV[4]), ARGV[5], ARGV[6], ARGV[7]
+local rider_key, seen_key, keys_key = KEYS[1], KEYS[2], KEYS[3]
+local id, lat, lng, ts, region, seen, gk, app =
+  ARGV[1], ARGV[2], ARGV[3], tonumber(ARGV[4]), ARGV[5], ARGV[6], ARGV[7], ARGV[8]
 
 local prev_ts = tonumber(redis.call('HGET', rider_key, 'ts') or '0')
 if ts <= prev_ts then
@@ -68,17 +71,17 @@ if ts <= prev_ts then
 end
 
 local result = 1
-local prev_region = redis.call('HGET', rider_key, 'region')
-if prev_region and prev_region ~= region then
-  redis.call('ZREM', prefix .. prev_region, id)
+local prev_gk = redis.call('HGET', rider_key, 'gk')
+if prev_gk and prev_gk ~= gk then
+  redis.call('ZREM', prev_gk, id)
   result = 2
 end
 
-redis.call('GEOADD', prefix .. region, lng, lat, id)
-redis.call('HSET', rider_key, 'lat', lat, 'lng', lng, 'ts', ts, 'region', region, 'seen', seen)
+redis.call('GEOADD', gk, lng, lat, id)
+redis.call('HSET', rider_key, 'lat', lat, 'lng', lng, 'ts', ts, 'region', region, 'app', app, 'gk', gk, 'seen', seen)
 redis.call('PEXPIRE', rider_key, 3600000)
 redis.call('ZADD', seen_key, seen, id)
-redis.call('SADD', regions_key, region)
+redis.call('SADD', keys_key, gk)
 return result
 `)
 
@@ -87,13 +90,13 @@ return result
 // sends an update while the sweep runs is never half-removed.
 var sweepScript = valkey.NewLuaScript(`
 local seen_key = KEYS[1]
-local cutoff, limit, region_prefix, rider_prefix = ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+local cutoff, limit, rider_prefix = ARGV[1], ARGV[2], ARGV[3]
 local ids = redis.call('ZRANGEBYSCORE', seen_key, '-inf', cutoff, 'LIMIT', 0, limit)
 for _, id in ipairs(ids) do
   local rider_key = rider_prefix .. id
-  local region = redis.call('HGET', rider_key, 'region')
-  if region then
-    redis.call('ZREM', region_prefix .. region, id)
+  local gk = redis.call('HGET', rider_key, 'gk')
+  if gk then
+    redis.call('ZREM', gk, id)
   end
   redis.call('DEL', rider_key)
   redis.call('ZREM', seen_key, id)
@@ -118,7 +121,7 @@ func (s *Store) Apply(ctx context.Context, updates []Update) ([]Result, error) {
 	execs := make([]valkey.LuaExec, len(updates))
 	for i, u := range updates {
 		execs[i] = valkey.LuaExec{
-			Keys: []string{keyRiderPrefix + u.RiderID, keySeen, keyRegions},
+			Keys: []string{keyRiderPrefix + u.RiderID, keySeen, keyGeoKeys},
 			Args: []string{
 				u.RiderID,
 				strconv.FormatFloat(u.Lat, 'f', 7, 64),
@@ -126,7 +129,8 @@ func (s *Store) Apply(ctx context.Context, updates []Update) ([]Result, error) {
 				strconv.FormatInt(u.RecordedAt.UnixMilli(), 10),
 				u.Region,
 				strconv.FormatInt(u.ReceivedAt.UnixMilli(), 10),
-				keyRegionPrefix,
+				RegionKey(u.AppID, u.Region),
+				u.AppID,
 			},
 		}
 	}
@@ -148,7 +152,7 @@ func (s *Store) Apply(ctx context.Context, updates []Update) ([]Result, error) {
 func (s *Store) SweepOffline(ctx context.Context, cutoff time.Time, limit int) (int, error) {
 	resp := sweepScript.Exec(ctx, s.client,
 		[]string{keySeen},
-		[]string{strconv.FormatInt(cutoff.UnixMilli(), 10), strconv.Itoa(limit), keyRegionPrefix, keyRiderPrefix},
+		[]string{strconv.FormatInt(cutoff.UnixMilli(), 10), strconv.Itoa(limit), keyRiderPrefix},
 	)
 	n, err := resp.AsInt64()
 	if err != nil {
@@ -169,13 +173,14 @@ func (s *Store) OnlineCount(ctx context.Context) (int64, error) {
 // Rider is a stored rider position.
 type Rider struct {
 	ID       string
+	AppID    string
 	Lat, Lng float64
 }
 
-// RidersInRegion returns every rider currently in a region, with position.
-func (s *Store) RidersInRegion(ctx context.Context, region string) ([]Rider, error) {
+// RidersInRegion returns every rider of an app currently in a region.
+func (s *Store) RidersInRegion(ctx context.Context, appID, region string) ([]Rider, error) {
 	// A box far larger than any region returns all of its members.
-	cmd := s.client.B().Geosearch().Key(RegionKey(region)).
+	cmd := s.client.B().Geosearch().Key(RegionKey(appID, region)).
 		Fromlonlat(77.6, 13.0).Bybox(500).Height(500).Km().
 		Withcoord().Build()
 	locs, err := s.client.Do(ctx, cmd).AsGeosearch()
@@ -184,21 +189,21 @@ func (s *Store) RidersInRegion(ctx context.Context, region string) ([]Rider, err
 	}
 	out := make([]Rider, len(locs))
 	for i, l := range locs {
-		out[i] = Rider{ID: l.Name, Lat: l.Latitude, Lng: l.Longitude}
+		out[i] = Rider{ID: l.Name, AppID: appID, Lat: l.Latitude, Lng: l.Longitude}
 	}
 	return out, nil
 }
 
-// AllRiders returns every online rider with position, reading all regions
-// in one pipelined round-trip. Used by the demo UI's live map.
+// AllRiders returns every online rider of every app, with position, reading
+// all geo keys in one pipelined round-trip. Used by the operator's console.
 func (s *Store) AllRiders(ctx context.Context) ([]Rider, error) {
-	regions, err := s.Regions(ctx)
+	keys, err := s.geoKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cmds := make(valkey.Commands, len(regions))
-	for i, region := range regions {
-		cmds[i] = s.client.B().Geosearch().Key(RegionKey(region)).
+	cmds := make(valkey.Commands, len(keys))
+	for i, k := range keys {
+		cmds[i] = s.client.B().Geosearch().Key(k).
 			Fromlonlat(77.6, 13.0).Bybox(500).Height(500).Km().
 			Withcoord().Build()
 	}
@@ -206,43 +211,85 @@ func (s *Store) AllRiders(ctx context.Context) ([]Rider, error) {
 	for i, resp := range s.client.DoMulti(ctx, cmds...) {
 		locs, err := resp.AsGeosearch()
 		if err != nil {
-			return nil, fmt.Errorf("location: riders in %s: %w", regions[i], err)
+			return nil, fmt.Errorf("location: riders in %s: %w", keys[i], err)
 		}
+		app := appOfKey(keys[i])
 		for _, l := range locs {
-			out = append(out, Rider{ID: l.Name, Lat: l.Latitude, Lng: l.Longitude})
+			out = append(out, Rider{ID: l.Name, AppID: app, Lat: l.Latitude, Lng: l.Longitude})
 		}
 	}
 	return out, nil
 }
 
-// ActiveRegions returns how many regions have at least one rider right now.
+// ActiveRegions returns how many regions have at least one rider (of any
+// app) right now.
 func (s *Store) ActiveRegions(ctx context.Context) (int, error) {
-	regions, err := s.Regions(ctx)
+	keys, err := s.geoKeys(ctx)
 	if err != nil {
 		return 0, err
 	}
-	cmds := make(valkey.Commands, len(regions))
-	for i, region := range regions {
-		cmds[i] = s.client.B().Zcard().Key(RegionKey(region)).Build()
+	cmds := make(valkey.Commands, len(keys))
+	for i, k := range keys {
+		cmds[i] = s.client.B().Zcard().Key(k).Build()
 	}
-	active := 0
-	for _, resp := range s.client.DoMulti(ctx, cmds...) {
+	active := map[string]bool{}
+	for i, resp := range s.client.DoMulti(ctx, cmds...) {
 		n, err := resp.AsInt64()
 		if err != nil {
 			return 0, fmt.Errorf("location: active regions: %w", err)
 		}
 		if n > 0 {
-			active++
+			active[regionOfKey(keys[i])] = true
 		}
 	}
-	return active, nil
+	return len(active), nil
 }
 
-// Regions returns every region that has (had) riders.
-func (s *Store) Regions(ctx context.Context) ([]string, error) {
-	regions, err := s.client.Do(ctx, s.client.B().Smembers().Key(keyRegions).Build()).AsStrSlice()
+func (s *Store) geoKeys(ctx context.Context) ([]string, error) {
+	keys, err := s.client.Do(ctx, s.client.B().Smembers().Key(keyGeoKeys).Build()).AsStrSlice()
 	if err != nil {
-		return nil, fmt.Errorf("location: regions: %w", err)
+		return nil, fmt.Errorf("location: geo keys: %w", err)
 	}
-	return regions, nil
+	return keys, nil
+}
+
+// appOfKey / regionOfKey split "geo:<app>:<region>".
+func appOfKey(k string) string {
+	rest := strings.TrimPrefix(k, keyGeoPrefix)
+	app, _, _ := strings.Cut(rest, ":")
+	return app
+}
+
+func regionOfKey(k string) string {
+	rest := strings.TrimPrefix(k, keyGeoPrefix)
+	_, region, _ := strings.Cut(rest, ":")
+	return region
+}
+
+// Positions returns the current position of each listed rider that is
+// online and belongs to appID (one pipelined round-trip). Offline riders
+// are absent from the result.
+func (s *Store) Positions(ctx context.Context, appID string, ids []string) (map[string]Rider, error) {
+	out := make(map[string]Rider, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	cmds := make(valkey.Commands, len(ids))
+	for i, id := range ids {
+		cmds[i] = s.client.B().Hmget().Key(keyRiderPrefix+id).Field("lat", "lng", "app").Build()
+	}
+	for i, resp := range s.client.DoMulti(ctx, cmds...) {
+		vals, err := resp.ToArray()
+		if err != nil {
+			return nil, fmt.Errorf("location: positions: %w", err)
+		}
+		lat, err1 := vals[0].AsFloat64()
+		lng, err2 := vals[1].AsFloat64()
+		app, _ := vals[2].ToString()
+		if err1 != nil || err2 != nil || app != appID {
+			continue // offline, or not this app's rider
+		}
+		out[ids[i]] = Rider{ID: ids[i], AppID: app, Lat: lat, Lng: lng}
+	}
+	return out, nil
 }

@@ -323,10 +323,15 @@ func (*ConnectResponse_Offer) isConnectResponse_Payload() {}
 
 func (*ConnectResponse_OfferResult) isConnectResponse_Payload() {}
 
-// Must be the first message on a stream.
+// Must be the first message on a stream. A rider app sends its agent token
+// (issued by the platform when the agent was added); the token identifies
+// both the agent and the app it belongs to.
 type Hello struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RiderId       string                 `protobuf:"bytes,1,opt,name=rider_id,json=riderId,proto3" json:"rider_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Development only: an unauthenticated rider ID, accepted only when the
+	// gateway runs with anonymous riders enabled (local sandbox and tests).
+	RiderId       string `protobuf:"bytes,1,opt,name=rider_id,json=riderId,proto3" json:"rider_id,omitempty"`
+	AgentToken    string `protobuf:"bytes,2,opt,name=agent_token,json=agentToken,proto3" json:"agent_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -364,6 +369,13 @@ func (*Hello) Descriptor() ([]byte, []int) {
 func (x *Hello) GetRiderId() string {
 	if x != nil {
 		return x.RiderId
+	}
+	return ""
+}
+
+func (x *Hello) GetAgentToken() string {
+	if x != nil {
+		return x.AgentToken
 	}
 	return ""
 }
@@ -707,9 +719,11 @@ const file_rider_v1_rider_proto_rawDesc = "" +
 	"\x0fConnectResponse\x12'\n" +
 	"\x05offer\x18\x01 \x01(\v2\x0f.rider.v1.OfferH\x00R\x05offer\x12:\n" +
 	"\foffer_result\x18\x02 \x01(\v2\x15.rider.v1.OfferResultH\x00R\vofferResultB\t\n" +
-	"\apayload\"\"\n" +
+	"\apayload\"C\n" +
 	"\x05Hello\x12\x19\n" +
-	"\brider_id\x18\x01 \x01(\tR\ariderId\"\xbf\x01\n" +
+	"\brider_id\x18\x01 \x01(\tR\ariderId\x12\x1f\n" +
+	"\vagent_token\x18\x02 \x01(\tR\n" +
+	"agentToken\"\xbf\x01\n" +
 	"\x0eLocationUpdate\x12*\n" +
 	"\bposition\x18\x01 \x01(\v2\x0e.geo.v1.LatLngR\bposition\x12'\n" +
 	"\x0fheading_degrees\x18\x02 \x01(\x02R\x0eheadingDegrees\x12\x1b\n" +

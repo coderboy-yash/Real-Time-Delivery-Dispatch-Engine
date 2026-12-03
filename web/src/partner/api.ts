@@ -43,7 +43,48 @@ export async function api<T>(key: string | null, method: string, path: string, b
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const resp = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await resp.text();
-  const data = text ? JSON.parse(text) : {};
-  if (!resp.ok) throw new ApiError(resp.status, data.error ?? `HTTP ${resp.status}`);
+  let data: unknown = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { error: text.trim() }; // plain-text error from a proxy
+  }
+  if (!resp.ok) throw new ApiError(resp.status, (data as { error?: string }).error || `HTTP ${resp.status}`);
   return data as T;
 }
+
+// ---- Agents (/v1/agents) ------------------------------------------------------
+
+export type Vehicle = "bicycle" | "bike" | "scooter" | "car";
+export const VEHICLES: Vehicle[] = ["bike", "scooter", "bicycle", "car"];
+
+export type AgentStatus = "offline" | "available" | "offered" | "on_job" | "deactivated";
+
+export type Agent = {
+  id: string;
+  externalId?: string;
+  name: string;
+  phone?: string;
+  vehicle: Vehicle;
+  active: boolean;
+  status: AgentStatus;
+  position?: { lat: number; lng: number };
+  token?: string; // only right after it is issued
+  createdAt: string;
+  deactivatedAt?: string;
+};
+
+export type AgentList = { agents: Agent[]; counts: Partial<Record<AgentStatus, number>> };
+
+// ---- Simulated fleet (demo-api → simulator) -----------------------------------
+
+export type AppFleet = {
+  appId: string;
+  appName: string;
+  running: number;
+  target: number;
+  jobsPerMinute: number;
+  jobsCreated: number;
+  agents: number;
+  error?: string;
+};

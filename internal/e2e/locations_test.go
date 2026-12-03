@@ -62,7 +62,7 @@ func TestRiderLocationsEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(producer.Close)
 	pub := gateway.NewKafkaPublisher(producer, discard, prometheus.NewRegistry())
-	gw := gateway.New(svcCtx, discard, pub, prometheus.NewRegistry(), gateway.Options{})
+	gw := gateway.New(svcCtx, discard, pub, prometheus.NewRegistry(), gateway.Options{AllowAnonymous: true})
 	grpcServer := grpc.NewServer()
 	riderv1.RegisterRiderServiceServer(grpcServer, gw)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -156,7 +156,7 @@ func TestRiderLocationsEndToEnd(t *testing.T) {
 }
 
 func inRegion(ctx context.Context, store *location.Store, region geo.RegionID, riderID string) bool {
-	riders, err := store.RidersInRegion(ctx, string(region))
+	riders, err := store.RidersInRegion(ctx, "app_sandbox", string(region))
 	if err != nil {
 		return false
 	}

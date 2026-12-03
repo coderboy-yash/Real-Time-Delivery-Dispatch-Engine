@@ -124,7 +124,7 @@ func mainErr() error {
 			}
 			out := make([]demoapi.RiderPos, len(riders))
 			for i, r := range riders {
-				out[i] = demoapi.RiderPos{ID: r.ID, Lat: r.Lat, Lng: r.Lng}
+				out[i] = demoapi.RiderPos{ID: r.ID, AppID: r.AppID, Lat: r.Lat, Lng: r.Lng}
 			}
 			return out, nil
 		},

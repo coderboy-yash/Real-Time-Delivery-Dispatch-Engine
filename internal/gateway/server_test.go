@@ -80,6 +80,9 @@ type harness struct {
 func start(t *testing.T, opts Options) *harness {
 	t.Helper()
 	opts.Now = func() time.Time { return now }
+	if opts.TokenSecret == nil {
+		opts.AllowAnonymous = true // most tests connect by rider ID; token tests set a secret
+	}
 	if opts.HelloTimeout == 0 {
 		opts.HelloTimeout = time.Second
 	}

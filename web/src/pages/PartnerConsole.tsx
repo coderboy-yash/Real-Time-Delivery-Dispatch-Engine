@@ -4,10 +4,18 @@ import type { Job } from "../live/messages";
 import { StatusChip } from "../panels/JobsPanel";
 import { Code, SecretValue } from "../ui/Code";
 import { Badge, Panel } from "../ui/Panel";
+import { AgentsTab } from "../partner/AgentsTab";
+
+type Tab = "overview" | "agents";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "agents", label: "Agents" },
+];
 
 /** The Partner Console: where a delivery platform registers its app, gets
  *  its keys and manages its integration. */
-export function PartnerConsole() {
+export function PartnerConsole(props: { tab: string }) {
+  const tab: Tab = props.tab === "agents" ? "agents" : "overview";
   const [session, setSession] = useState<Session | null>(loadSession);
   const [justCreated, setJustCreated] = useState<{ app: App; keys: NewKeys } | null>(null);
 
@@ -33,7 +41,7 @@ export function PartnerConsole() {
             }}
           />
         ) : session ? (
-          <AppDashboard session={session} onSignOut={signOut} />
+          <AppDashboard session={session} tab={tab} onSignOut={signOut} />
         ) : (
           <Welcome onCreated={setJustCreated} onSignIn={signIn} />
         )}
@@ -194,7 +202,7 @@ function KeysReveal(props: { created: { app: App; keys: NewKeys }; onDone: () =>
 
 // ---- Dashboard ---------------------------------------------------------------
 
-function AppDashboard(props: { session: Session; onSignOut: () => void }) {
+function AppDashboard(props: { session: Session; tab: Tab; onSignOut: () => void }) {
   const { session } = props;
   const [app, setApp] = useState<App | null>(null);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
@@ -216,10 +224,11 @@ function AppDashboard(props: { session: Session; onSignOut: () => void }) {
   }, [session.secretKey, props]);
 
   useEffect(() => {
+    if (props.tab !== "overview") return;
     void load();
     const t = window.setInterval(load, 3000);
     return () => window.clearInterval(t);
-  }, [load]);
+  }, [load, props.tab]);
 
   return (
     <>
@@ -234,11 +243,30 @@ function AppDashboard(props: { session: Session; onSignOut: () => void }) {
           Sign out
         </button>
       </div>
+      <nav className="flex gap-1 border-b border-white/8">
+        {TABS.map((t) => (
+          <a
+            key={t.id}
+            href={`#/partner/${t.id}`}
+            className={`-mb-px border-b-2 px-3 py-2 text-[13px] ${
+              props.tab === t.id ? "border-red-500 text-neutral-50" : "border-transparent text-neutral-400 hover:text-neutral-200"
+            }`}
+          >
+            {t.label}
+          </a>
+        ))}
+      </nav>
       {error && <p className="text-[12px] text-amber-300">{error}</p>}
 
-      <KeysPanel session={session} keys={keys} onChange={load} />
-      <TestJob session={session} onCreated={load} />
-      <JobsTable jobs={jobs} />
+      {props.tab === "agents" ? (
+        <AgentsTab session={session} onUnauthorized={props.onSignOut} />
+      ) : (
+        <>
+          <KeysPanel session={session} keys={keys} onChange={load} />
+          <TestJob session={session} onCreated={load} />
+          <JobsTable jobs={jobs} />
+        </>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Badge, Panel } from "../ui/Panel";
 
 const GRPCURL = `grpcurl -plaintext -d @ 127.0.0.1:9090 rider.v1.RiderService/Connect <<EOF
-{"hello": {"riderId": "rider-42"}}
+{"hello": {"agentToken": "$TOKEN"}}
 {"location": {"position": {"lat": 12.9716, "lng": 77.5946},
               "speedMps": 6.5, "headingDegrees": 90,
               "recordedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}}
@@ -12,9 +12,9 @@ const GO_EXAMPLE = `conn, _ := grpc.NewClient("127.0.0.1:9090",
     grpc.WithTransportCredentials(insecure.NewCredentials()))
 stream, _ := riderv1.NewRiderServiceClient(conn).Connect(ctx)
 
-// 1. Identify the rider (must be the first message).
+// 1. Log in with the agent's token (must be the first message).
 stream.Send(&riderv1.ConnectRequest{Payload: &riderv1.ConnectRequest_Hello{
-    Hello: &riderv1.Hello{RiderId: "rider-42"}}})
+    Hello: &riderv1.Hello{AgentToken: token}}})
 
 // 2. Stream GPS every few seconds.
 stream.Send(&riderv1.ConnectRequest{Payload: &riderv1.ConnectRequest_Location{
@@ -95,7 +95,7 @@ export function RiderStreamDocs() {
               </tr>
             </thead>
             <tbody className="text-neutral-300">
-              <Row dir="App → Engine" msg="Hello { rider_id }" note="Must be the first message, within 5 s." />
+              <Row dir="App → Engine" msg="Hello { agent_token }" note="Must be the first message, within 5 s. Token from POST /v1/agents." />
               <Row
                 dir="App → Engine"
                 msg="LocationUpdate { position, heading_degrees, speed_mps, recorded_at }"
@@ -117,6 +117,10 @@ export function RiderStreamDocs() {
             </li>
             <li>· Late or duplicate updates never overwrite a newer position</li>
             <li>· Silent for 30 s → rider marked offline</li>
+            <li>
+              · Invalid or expired token → <span className="font-mono">UNAUTHENTICATED</span>; deactivated agent →{" "}
+              <span className="font-mono">PERMISSION_DENIED</span>
+            </li>
             <li>
               · On server shutdown the stream ends with <span className="font-mono">UNAVAILABLE</span>: reconnect with
               backoff
@@ -148,7 +152,8 @@ export function RiderStreamDocs() {
         <Panel title="Try the Rider Stream API with grpcurl">
           <Code>{GRPCURL}</Code>
           <p className="mt-2 text-[12px] text-neutral-500">
-            The rider appears on the Live operations map within about a second.
+            Use a token from <span className="font-mono">POST /v1/agents</span>. The rider appears on the Live
+            operations map within about a second.
           </p>
         </Panel>
 

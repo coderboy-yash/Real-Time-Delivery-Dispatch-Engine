@@ -42,8 +42,9 @@ from every other tenant.
 |---|---|
 | **Rider Stream API** — one gRPC stream per rider: location in, offers out | Live (v0.1) |
 | **Live operations console** — every rider on a city map, pipeline health | Live (v0.1) |
-| **Tenants and API keys** — isolated fleets per platform, keys per tenant | Next |
-| **Jobs API** — REST, idempotent `POST /v1/jobs`, OpenAPI spec | Next |
+| **Tenants and API keys** — isolated fleets per platform, keys per tenant | Live |
+| **Agents API** — each platform's own riders, signed login tokens, instant deactivation | Live |
+| **Jobs API** — REST, idempotent `POST /v1/jobs`, OpenAPI spec | Live |
 | **Webhooks** — signed (HMAC), retried, delivered at least once | Next |
 | **Dispatch policies per tenant** — vehicle type, max pickup ETA, offer timeout, batching window | Next |
 

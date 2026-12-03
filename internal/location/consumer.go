@@ -176,7 +176,12 @@ func decode(value []byte) (Update, error) {
 		ev.GetRecordedAt() == nil || ev.GetReceivedAt() == nil {
 		return Update{}, errors.New("missing required field")
 	}
+	app := ev.GetAppId()
+	if app == "" {
+		app = "app_sandbox" // events from before apps existed
+	}
 	return Update{
+		AppID:      app,
 		RiderID:    ev.GetRiderId(),
 		Lat:        ev.GetPosition().GetLat(),
 		Lng:        ev.GetPosition().GetLng(),

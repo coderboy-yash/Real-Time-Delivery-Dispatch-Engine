@@ -492,7 +492,7 @@ func (e *Engine) match(ctx context.Context, p *pending) error {
 	var candidates []Candidate
 	for {
 		var err error
-		candidates, err = e.riders.Nearby(ctx, p.job.Pickup, e.opts.Radii[p.radius], e.opts.Candidates, p.declined)
+		candidates, err = e.riders.Nearby(ctx, p.job.AppID, p.job.Pickup, e.opts.Radii[p.radius], e.opts.Candidates, p.declined)
 		if err != nil {
 			return err
 		}
@@ -656,7 +656,7 @@ func (e *Engine) matchBatch(ctx context.Context) {
 // nearby finds a job's candidates, widening the radius if nobody is close.
 func (e *Engine) nearby(ctx context.Context, p *pending) ([]Candidate, error) {
 	for {
-		cs, err := e.riders.Nearby(ctx, p.job.Pickup, e.opts.Radii[p.radius], e.opts.Candidates, p.declined)
+		cs, err := e.riders.Nearby(ctx, p.job.AppID, p.job.Pickup, e.opts.Radii[p.radius], e.opts.Candidates, p.declined)
 		if err != nil || len(cs) > 0 || p.radius == len(e.opts.Radii)-1 {
 			return cs, err
 		}

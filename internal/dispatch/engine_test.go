@@ -62,6 +62,8 @@ type env struct {
 	store  *jobs.Store
 	riders *Riders
 	loc    *location.Store
+	pool   *pgxpool.Pool
+	vk     valkey.Client
 	ctx    context.Context
 	router Matrixer
 	opts   Options
@@ -117,7 +119,7 @@ func setup(t *testing.T, router Matrixer, opts Options) *env {
 
 	store := jobs.NewStore(pool)
 	riders := NewRiders(vk)
-	e := &env{store: store, riders: riders, loc: location.NewStore(vk), ctx: ctx, router: router, opts: opts}
+	e := &env{store: store, riders: riders, loc: location.NewStore(vk), pool: pool, vk: vk, ctx: ctx, router: router, opts: opts}
 	e.engine = e.startEngine(t, "instance-a")
 	e.answer = NewRiderEvents(store, riders, discard, prometheus.NewRegistry(), "test")
 	if err := e.engine.Handle(ctx, PartitionsAssigned{Partitions: allPartitions}); err != nil {
@@ -156,9 +158,15 @@ func (e *env) respond(t *testing.T, eventID string, offer jobs.Offer, accepted b
 // placeRider puts a rider on the map (what the location service does).
 func (e *env) placeRider(t *testing.T, id string, p geo.LatLng) {
 	t.Helper()
+	e.placeRiderOf(t, "app_sandbox", id, p)
+}
+
+// placeRiderOf puts one app's rider on the map.
+func (e *env) placeRiderOf(t *testing.T, appID, id string, p geo.LatLng) {
+	t.Helper()
 	region, _ := geo.RegionOf(p)
 	now := time.Now()
-	if _, err := e.loc.Apply(e.ctx, []location.Update{{RiderID: id, Lat: p.Lat, Lng: p.Lng,
+	if _, err := e.loc.Apply(e.ctx, []location.Update{{AppID: appID, RiderID: id, Lat: p.Lat, Lng: p.Lng,
 		Region: string(region), RecordedAt: now, ReceivedAt: now}}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,9 +174,15 @@ func (e *env) placeRider(t *testing.T, id string, p geo.LatLng) {
 
 func (e *env) newJob(t *testing.T, pickup geo.LatLng) jobs.Job {
 	t.Helper()
+	return e.newJobOf(t, "app_sandbox", pickup)
+}
+
+// newJobOf creates a job for one app and tells the engine about it.
+func (e *env) newJobOf(t *testing.T, appID string, pickup geo.LatLng) jobs.Job {
+	t.Helper()
 	region, _ := geo.RegionOf(pickup)
 	part := kafka.PartitionFor(kafka.TopicJobEvents, string(region), kafka.JobEventsPartitions)
-	job, _, err := e.store.CreateJob(e.ctx, jobs.NewJob{AppID: "app_sandbox", Source: "test", Pickup: pickup,
+	job, _, err := e.store.CreateJob(e.ctx, jobs.NewJob{AppID: appID, Source: "test", Pickup: pickup,
 		Drop: geo.LatLng{Lat: pickup.Lat - 0.02, Lng: pickup.Lng}, RegionID: string(region), Partition: part})
 	if err != nil {
 		t.Fatal(err)

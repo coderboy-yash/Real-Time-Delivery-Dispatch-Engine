@@ -29,6 +29,8 @@ type Status struct {
 	Speed         float64 `json:"speed"`         // simulation speed (1 = real time)
 	JobsPerMinute int     `json:"jobsPerMinute"` // automatic job creation rate
 	JobsCreated   int64   `json:"jobsCreated"`
+	Agents        int     `json:"agents"`          // agents provisioned so far
+	Error         string  `json:"error,omitempty"` // last provisioning problem
 }
 
 // Options configures a Fleet.
@@ -41,6 +43,7 @@ type Options struct {
 	MaxRouteCalls int      // concurrent Valhalla calls (default 4)
 	Speed         float64  // simulation speed (default 3: a delivery is watchable in minutes)
 	Jobs          JobCreator
+	Agents        AgentSource // who the riders log in as (default: anonymous IDs, tests only)
 }
 
 // Fleet starts and stops riders to match a target count.
@@ -48,12 +51,16 @@ type Fleet struct {
 	cfg      riderConfig
 	rampRate int
 
-	mu      sync.Mutex
-	ctx     context.Context // fleet lifetime
-	seed    uint64
-	target  int
-	cancels []context.CancelFunc // one per running rider, index = rider index
-	wake    chan struct{}
+	mu        sync.Mutex
+	ctx       context.Context // fleet lifetime
+	seed      uint64
+	target    int
+	cancels   []context.CancelFunc // one per running rider, index = rider index
+	creds     []Credential         // provisioned agents; rider i logs in as creds[i]
+	wake      chan struct{}
+	agents    AgentSource
+	provErr   string    // last provisioning error, for the UI
+	provRetry time.Time // after an error, don't call the API again before this
 
 	sent    atomic.Int64
 	reconns atomic.Int64
@@ -78,7 +85,10 @@ func NewFleet(opts Options) *Fleet {
 	if opts.Speed <= 0 {
 		opts.Speed = 3
 	}
-	f := &Fleet{rampRate: opts.RampPerSecond, wake: make(chan struct{}, 1), seed: 1, jobs: opts.Jobs, log: opts.Log}
+	if opts.Agents == nil {
+		opts.Agents = anonymous{}
+	}
+	f := &Fleet{rampRate: opts.RampPerSecond, wake: make(chan struct{}, 1), seed: 1, jobs: opts.Jobs, log: opts.Log, agents: opts.Agents}
 	f.cfg = riderConfig{
 		router:    opts.Router,
 		routeSem:  make(chan struct{}, opts.MaxRouteCalls),
@@ -122,6 +132,8 @@ func (f *Fleet) Status() Status {
 		Speed:         f.cfg.speedup,
 		JobsPerMinute: int(f.jobsPerMin.Load()),
 		JobsCreated:   f.jobsCreated.Load(),
+		Agents:        len(f.creds),
+		Error:         f.provErr,
 	}
 }
 
@@ -148,10 +160,19 @@ func (f *Fleet) Run(ctx context.Context) error {
 		}
 
 		f.mu.Lock()
-		running := len(f.cancels)
+		running, target, have := len(f.cancels), f.target, len(f.creds)
+		f.mu.Unlock()
+		if running < target && have < target && time.Now().After(f.provRetry) {
+			// Make sure every rider to start has an agent to log in as.
+			// Done outside the lock: it is an API call.
+			f.provision(ctx, have, target-have)
+		}
+
+		f.mu.Lock()
+		running = len(f.cancels)
 		switch {
 		case running < f.target:
-			for i := running; i < min(f.target, running+perTick); i++ {
+			for i := running; i < min(f.target, running+perTick, len(f.creds)); i++ {
 				f.start(i)
 			}
 		case running > f.target:
@@ -161,11 +182,30 @@ func (f *Fleet) Run(ctx context.Context) error {
 	}
 }
 
+// provision fetches credentials for n more agents. Only Run calls it.
+func (f *Fleet) provision(ctx context.Context, from, n int) {
+	creds, err := f.agents.Provision(ctx, from, n)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err != nil {
+		if ctx.Err() == nil && f.provErr != err.Error() {
+			f.log.Warn("could not provision agents", "error", err)
+		}
+		f.provErr = err.Error()
+		f.provRetry = time.Now().Add(3 * time.Second)
+		return
+	}
+	f.provErr = ""
+	if len(f.creds) == from { // not reset meanwhile
+		f.creds = append(f.creds, creds...)
+	}
+}
+
 // start launches rider i. Caller holds f.mu.
 func (f *Fleet) start(i int) {
 	ctx, cancel := context.WithCancel(f.ctx)
 	f.cancels = append(f.cancels, cancel)
-	r := newRider(i, f.seed, &f.cfg)
+	r := newRider(i, f.seed, f.creds[i], &f.cfg)
 	go r.run(ctx)
 }
 

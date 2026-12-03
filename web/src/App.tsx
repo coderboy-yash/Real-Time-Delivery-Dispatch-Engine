@@ -10,7 +10,7 @@ import { Docs } from "./pages/Docs";
 const TITLES: Record<Page, { title: string; subtitle: string }> = {
   live: { title: "Live operations", subtitle: "Riders, jobs and assignments across the city, live" },
   system: { title: "System", subtitle: "Health of every component and the guarantees the pipeline gives" },
-  partner: { title: "Partner Console", subtitle: "Register your app, manage keys, and see your jobs" },
+  partner: { title: "Partner Console", subtitle: "Register your app, manage keys and agents, and see your jobs" },
   docs: { title: "Docs", subtitle: "Integrate Dispatch Engine into your delivery platform" },
 };
 
@@ -26,7 +26,7 @@ export function App() {
         <TopBar title={t.title} subtitle={t.subtitle} status={live.status} lastHeartbeat={live.lastHeartbeat} />
         {route.page === "live" && <LiveOps riders={live.riders} stats={live.stats} jobs={live.jobs} cluster={live.cluster} />}
         {route.page === "system" && <SystemPage stats={live.stats} />}
-        {route.page === "partner" && <PartnerConsole />}
+        {route.page === "partner" && <PartnerConsole tab={route.sub} />}
         {route.page === "docs" && <Docs section={route.sub} />}
       </div>
     </div>

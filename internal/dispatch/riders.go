@@ -13,6 +13,7 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 )
@@ -55,10 +56,11 @@ type Riders struct {
 // NewRiders wraps a Valkey client.
 func NewRiders(client valkey.Client) *Riders { return &Riders{client: client} }
 
-// Nearby returns available riders within radiusM of p, nearest first, at
-// most limit. It searches p's zone and the six around it, skips riders
-// who are offered / on a job, and skips anyone in exclude.
-func (r *Riders) Nearby(ctx context.Context, p geo.LatLng, radiusM float64, limit int, exclude map[string]bool) ([]Candidate, error) {
+// Nearby returns available riders OF ONE APP within radiusM of p, nearest
+// first, at most limit. It searches p's zone and the six around it in that
+// app's own index only — another app's riders are never even read — and
+// skips riders who are offered / on a job, deactivated, or in exclude.
+func (r *Riders) Nearby(ctx context.Context, appID string, p geo.LatLng, radiusM float64, limit int, exclude map[string]bool) ([]Candidate, error) {
 	region, err := geo.RegionOf(p)
 	if err != nil {
 		return nil, err
@@ -70,7 +72,7 @@ func (r *Riders) Nearby(ctx context.Context, p geo.LatLng, radiusM float64, limi
 
 	cmds := make(valkey.Commands, len(zones))
 	for i, z := range zones {
-		cmds[i] = r.client.B().Geosearch().Key(location.RegionKey(string(z))).
+		cmds[i] = r.client.B().Geosearch().Key(location.RegionKey(appID, string(z))).
 			Fromlonlat(p.Lng, p.Lat).Byradius(radiusM).M().Asc().Count(int64(limit * 2)).
 			Withcoord().Withdist().Build()
 	}
@@ -91,19 +93,29 @@ func (r *Riders) Nearby(ctx context.Context, p geo.LatLng, radiusM float64, limi
 		return nil, nil
 	}
 
-	// Drop riders who are busy.
+	// Drop riders who are busy or deactivated.
 	ids := make([]string, len(found))
 	for i, c := range found {
 		ids[i] = c.ID
 	}
-	states, err := r.client.Do(ctx, r.client.B().Hmget().Key(keyRiderStates).Field(ids...).Build()).ToArray()
+	resps := r.client.DoMulti(ctx,
+		r.client.B().Hmget().Key(keyRiderStates).Field(ids...).Build(),
+		r.client.B().Smismember().Key(agents.KeyInactive).Member(ids...).Build())
+	states, err := resps[0].ToArray()
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: rider states: %w", err)
+	}
+	inactive, err := resps[1].AsIntSlice()
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: inactive agents: %w", err)
 	}
 	free := found[:0]
 	for i, c := range found {
 		if s, err := states[i].ToString(); err == nil && s != "" {
 			continue // offered or on a job
+		}
+		if inactive[i] == 1 {
+			continue // deactivated by its app
 		}
 		free = append(free, c)
 	}
@@ -152,6 +164,25 @@ func (r *Riders) SetAvailable(ctx context.Context, riderID string) error {
 // States returns every non-available rider's state (for the console).
 func (r *Riders) States(ctx context.Context) (map[string]string, error) {
 	return r.client.Do(ctx, r.client.B().Hgetall().Key(keyRiderStates).Build()).AsStrMap()
+}
+
+// StatesOf returns the state of each listed rider: offered, on_job, or ""
+// when available.
+func (r *Riders) StatesOf(ctx context.Context, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	vals, err := r.client.Do(ctx, r.client.B().Hmget().Key(keyRiderStates).Field(ids...).Build()).ToArray()
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: rider states: %w", err)
+	}
+	for i, v := range vals {
+		if s, err := v.ToString(); err == nil {
+			out[ids[i]] = s
+		}
+	}
+	return out, nil
 }
 
 // Send publishes a message to a rider's inbox. Fire-and-forget: if no

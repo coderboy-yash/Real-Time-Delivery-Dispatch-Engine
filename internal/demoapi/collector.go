@@ -65,11 +65,20 @@ type SimStatus struct {
 	Speed         float64 `json:"speed"`
 	JobsPerMinute int     `json:"jobsPerMinute"`
 	JobsCreated   int64   `json:"jobsCreated"`
+	TotalRunning  int     `json:"totalRunning"` // all apps' fleets
+	MaxRiders     int     `json:"maxRiders"`
+	Fleets        []struct {
+		AppID   string `json:"appId"`
+		AppName string `json:"appName"`
+		Running int    `json:"running"`
+		Target  int    `json:"target"`
+	} `json:"fleets"`
 }
 
 // RiderPos is one rider's position.
 type RiderPos struct {
 	ID       string
+	AppID    string
 	Lat, Lng float64
 }
 

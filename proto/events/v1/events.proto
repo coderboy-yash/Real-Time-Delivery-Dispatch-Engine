@@ -24,6 +24,9 @@ message RiderLocationReported {
   google.protobuf.Timestamp recorded_at = 7;
   // When the gateway received it.
   google.protobuf.Timestamp received_at = 8;
+  // The app the rider belongs to: each app's riders are indexed and
+  // matched separately.
+  string app_id = 9;
 }
 
 // Topic: job-events — key = region_id of the pickup, so all of one zone's

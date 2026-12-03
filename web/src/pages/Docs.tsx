@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ApiReference } from "../docs/ApiReference";
 import { RiderStreamDocs } from "../docs/RiderStream";
+import { AgentsDocs, RiderAppDocs } from "../docs/Agents";
 import { Code } from "../ui/Code";
 import { Badge } from "../ui/Panel";
 
@@ -8,8 +9,10 @@ const SECTIONS = [
   { id: "quickstart", title: "Quickstart" },
   { id: "concepts", title: "Concepts" },
   { id: "authentication", title: "Authentication" },
+  { id: "agents", title: "Managing agents" },
+  { id: "rider-app", title: "Connecting your rider app" },
   { id: "errors", title: "Errors & limits" },
-  { id: "jobs-api", title: "Jobs API reference" },
+  { id: "jobs-api", title: "API reference" },
   { id: "rider-stream", title: "Rider Stream API" },
 ] as const;
 
@@ -37,10 +40,22 @@ export function Docs(props: { section: string }) {
           {section === "quickstart" && <Quickstart />}
           {section === "concepts" && <Concepts />}
           {section === "authentication" && <Authentication />}
+          {section === "agents" && (
+            <>
+              <H1>Managing agents</H1>
+              <AgentsDocs />
+            </>
+          )}
+          {section === "rider-app" && (
+            <>
+              <H1>Connecting your rider app</H1>
+              <RiderAppDocs />
+            </>
+          )}
           {section === "errors" && <Errors />}
           {section === "jobs-api" && (
             <>
-              <H1>Jobs API reference</H1>
+              <H1>API reference</H1>
               <ApiReference />
             </>
           )}
@@ -101,7 +116,24 @@ function Quickstart() {
       <P>Or from the command line:</P>
       <Code label="curl">{`curl -X POST http://localhost:8080/v1/apps -d '{"name": "ForkFleet"}'`}</Code>
 
-      <H2>2. Create a job for an order</H2>
+      <H2>2. Add your riders</H2>
+      <P>
+        Your riders are <b className="text-neutral-200">agents</b> of your app — jobs are offered only to them. Add
+        them one by one or import your list; each gets a login token for your rider app.
+      </P>
+      <Code label="curl">{`curl -X POST http://localhost:8080/v1/agents/bulk \\
+  -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
+  -d '{"agents": [{"externalId": "rider-17", "name": "Ravi Kumar", "vehicle": "scooter"}]}'`}</Code>
+      <P>
+        Your rider app connects with that token (see{" "}
+        <a href="#/docs/rider-app" className="text-red-300 underline underline-offset-2">
+          Connecting your rider app
+        </a>
+        ). No rider app yet? In the Partner Console → Agents, <b className="text-neutral-200">Simulate your fleet</b>{" "}
+        drives simulated riders on real roads as your agents.
+      </P>
+
+      <H2>3. Create a job for an order</H2>
       <P>
         When a customer places an order, your backend creates a job: <b className="text-neutral-200">pickup</b> (the
         restaurant or store) to <b className="text-neutral-200">drop</b> (the customer). Send your order ID as the{" "}
@@ -143,18 +175,18 @@ job = requests.post(
         duration. Dispatching happens in the background.
       </P>
 
-      <H2>3. Follow the job</H2>
+      <H2>4. Follow the job</H2>
       <P>Read it any time — it includes the assigned rider, the pickup ETA and a full timeline:</P>
       <Code label="curl">{`curl http://localhost:8080/v1/jobs/$JOB_ID -H "Authorization: Bearer $DISPATCH_SECRET_KEY"`}</Code>
       <Code label="response (shortened)">{`{
   "id": "01a2…",
   "status": "ASSIGNED",
-  "riderId": "rider-00139",
+  "riderId": "agt_k2m9x0q7c1v3bz",
   "pickupEtaS": 102,
   "history": [
     { "status": "SEARCHING", "detail": "job created, looking for a rider" },
-    { "status": "OFFERED",   "detail": "offered to rider-00139 · 1.7 min to pickup" },
-    { "status": "ASSIGNED",  "detail": "rider-00139 accepted · 1.7 min to pickup" }
+    { "status": "OFFERED",   "detail": "offered to agt_k2m9x0q7c1v3bz · 1.7 min to pickup" },
+    { "status": "ASSIGNED",  "detail": "agt_k2m9x0q7c1v3bz accepted · 1.7 min to pickup" }
   ]
 }`}</Code>
       <P>
@@ -168,8 +200,11 @@ job = requests.post(
           <a href="#/docs/concepts" className="text-red-300">Concepts</a> — the job lifecycle and how riders are chosen.
         </li>
         <li>
-          <a href="#/docs/jobs-api" className="text-red-300">Jobs API reference</a> — every endpoint, generated from
-          the OpenAPI spec.
+          <a href="#/docs/agents" className="text-red-300">Managing agents</a> — statuses, bulk import, deactivation.
+        </li>
+        <li>
+          <a href="#/docs/jobs-api" className="text-red-300">API reference</a> — every endpoint, generated from the
+          OpenAPI spec.
         </li>
         <li>
           <a href="#/docs/rider-stream" className="text-red-300">Rider Stream API</a> — connecting your riders' app.
@@ -188,8 +223,15 @@ function Concepts() {
       <H2>Apps</H2>
       <P>
         Each platform that integrates is an <b className="text-neutral-200">app</b>. Everything belongs to exactly one
-        app — its jobs, and (next) its riders and pickup sites. Apps never see each other's data: another app's job ID
-        returns <C>404</C>.
+        app — its jobs and its agents. Apps never see each other's data: another app's job or agent ID returns{" "}
+        <C>404</C>.
+      </P>
+
+      <H2>Agents</H2>
+      <P>
+        An <b className="text-neutral-200">agent</b> is one of your riders. A job is offered only to agents of the app
+        that created it, so platforms share the engine but never each other's fleets. Agents log in from your rider
+        app with a signed token you issue through the API.
       </P>
 
       <H2>Jobs</H2>
