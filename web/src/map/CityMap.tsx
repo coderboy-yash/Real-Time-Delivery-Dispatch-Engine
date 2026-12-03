@@ -18,7 +18,8 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Protocol } from "pmtiles";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { BENGALURU_BOUNDS, BENGALURU_CENTER, cityStyle } from "./style";
-import type { Job, Point, RidersSnapshot } from "../live/messages";
+import type { Job, Point, RidersSnapshot, Zone } from "../live/messages";
+import { instanceColor } from "../lib/instanceColors";
 import { decodePolyline } from "../lib/polyline";
 
 setWorkerUrl(workerUrl);
@@ -35,6 +36,8 @@ type Props = {
   jobs: Job[];
   selectedJobId: string | null;
   draft: Draft | null; // a job being created: clicks place pickup, then drop
+  zones: Zone[] | null; // city zones and which dispatch instance owns each
+  showZones: boolean;
   onMapClick: (p: Point) => void;
   onSelectJob: (id: string) => void;
 };
@@ -71,9 +74,23 @@ export function CityMap(props: Props) {
 
     map.on("load", () => {
       const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
-      for (const id of ["routes", "links", "riders", "stops", "draft"]) {
+      for (const id of ["zones", "routes", "links", "riders", "stops", "draft"]) {
         map.addSource(id, { type: "geojson", data: empty });
       }
+
+      // City zones, tinted by the dispatch instance that owns them.
+      map.addLayer({
+        id: "zones-fill",
+        type: "fill",
+        source: "zones",
+        paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "owned"], 0.13, 0.05] },
+      });
+      map.addLayer({
+        id: "zones-line",
+        type: "line",
+        source: "zones",
+        paint: { "line-color": ["get", "color"], "line-opacity": 0.55, "line-width": 1 },
+      });
 
       // Pickup -> drop road route of each open job; the selected one bright.
       map.addLayer({
@@ -194,7 +211,7 @@ export function CityMap(props: Props) {
     if (!map || !loaded.current) return;
     render(map, props);
     map.getCanvas().style.cursor = props.draft ? "crosshair" : "";
-  }, [props.riders, props.jobs, props.selectedJobId, props.draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [props.riders, props.jobs, props.selectedJobId, props.draft, props.zones, props.showZones]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fly to a newly selected job.
   useEffect(() => {
@@ -257,6 +274,18 @@ function render(map: MapLibreMap, p: Props) {
   set("routes", routes.sort(bySelected));
   set("links", links.sort(bySelected));
   set("stops", stops.sort(bySelected));
+
+  const zones: Feature<Geometry>[] = [];
+  if (p.showZones) {
+    for (const z of p.zones ?? []) {
+      zones.push({
+        type: "Feature",
+        properties: { id: z.id, owned: z.owner !== "", color: z.owner ? instanceColor(z.owner) : "#525252" },
+        geometry: { type: "Polygon", coordinates: [z.ring] },
+      });
+    }
+  }
+  set("zones", zones);
 
   const draft: Feature<Geometry>[] = [];
   if (p.draft?.pickup) {

@@ -85,6 +85,7 @@ type Sources struct {
 	RiderStates func(ctx context.Context) (map[string]string, error) // rider -> offered | on_job
 	Jobs        func(ctx context.Context) (any, error)               // live job list (JSON-ready)
 	JobStats    func(ctx context.Context) (*JobStats, error)
+	Cluster     func(ctx context.Context) (any, error) // dispatch instances, zones, events
 	Health      []HealthCheck
 }
 
@@ -136,6 +137,13 @@ func (c *Collector) collect(ctx context.Context) {
 			states, _ = c.src.RiderStates(ctx)
 		}
 		c.hub.Publish(Message{Type: "riders", Data: compact(riders, states, now)})
+	}
+	if c.src.Cluster != nil {
+		if view, err := c.src.Cluster(ctx); err == nil {
+			c.hub.Publish(Message{Type: "cluster", Data: view})
+		} else {
+			c.log.Warn("cluster snapshot failed", "error", err)
+		}
 	}
 	if c.src.Jobs != nil {
 		if list, err := c.src.Jobs(ctx); err == nil {

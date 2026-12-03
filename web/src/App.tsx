@@ -22,7 +22,7 @@ export function App() {
       <Sidebar page={page} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar title={t.title} subtitle={t.subtitle} status={live.status} lastHeartbeat={live.lastHeartbeat} />
-        {page === "live" && <LiveOps riders={live.riders} stats={live.stats} jobs={live.jobs} />}
+        {page === "live" && <LiveOps riders={live.riders} stats={live.stats} jobs={live.jobs} cluster={live.cluster} />}
         {page === "developers" && <Developers />}
         {page === "system" && <SystemPage stats={live.stats} />}
       </div>

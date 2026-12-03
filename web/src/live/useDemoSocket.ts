@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Hello, Job, RidersSnapshot, ServerMessage, Stats } from "./messages";
+import type { ClusterView, Hello, Job, RidersSnapshot, ServerMessage, Stats } from "./messages";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -10,6 +10,7 @@ export type DemoSocketState = {
   riders: RidersSnapshot | null;
   stats: Stats | null;
   jobs: Job[];
+  cluster: ClusterView | null;
 };
 
 const MIN_RETRY_MS = 500;
@@ -30,6 +31,7 @@ export function useDemoSocket(): DemoSocketState {
     riders: null,
     stats: null,
     jobs: [],
+    cluster: null,
   });
 
   useEffect(() => {
@@ -65,6 +67,9 @@ export function useDemoSocket(): DemoSocketState {
             break;
           case "jobs":
             setState((s) => ({ ...s, jobs: msg.data.jobs }));
+            break;
+          case "cluster":
+            setState((s) => ({ ...s, cluster: msg.data }));
             break;
         }
       };

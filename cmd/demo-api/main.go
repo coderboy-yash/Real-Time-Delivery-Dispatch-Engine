@@ -104,6 +104,11 @@ func mainErr() error {
 	admin := kadm.NewClient(kc)
 	sim := demoapi.NewSimClient(simURL)
 
+	cluster, err := demoapi.NewCluster(vk)
+	if err != nil {
+		return fmt.Errorf("cluster view: %w", err)
+	}
+
 	hub := demoapi.NewHub()
 	collector := demoapi.NewCollector(demoapi.Sources{
 		Riders: func(ctx context.Context) ([]demoapi.RiderPos, error) {
@@ -141,6 +146,7 @@ func mainErr() error {
 		},
 		Simulator:   sim.Status,
 		RiderStates: riderStates.States,
+		Cluster:     func(ctx context.Context) (any, error) { return cluster.View(ctx) },
 		Jobs: func(ctx context.Context) (any, error) {
 			list, err := jobStore.RecentJobs(ctx, time.Now().Add(-3*time.Minute), 150)
 			if err != nil {
@@ -164,7 +170,22 @@ func mainErr() error {
 		},
 		Health: []demoapi.HealthCheck{
 			{Name: "Jobs API", Role: "Public REST API, outbox publisher", Check: demoapi.HTTPCheck(jobsURL + "/healthz")},
-			{Name: "Dispatch", Role: "Matching, offers, trip tracking", Check: demoapi.HTTPCheck("http://127.0.0.1:9104/healthz")},
+			{Name: "Dispatch ×3", Role: "Matching, offers, trip tracking (zones split across instances)", Check: func(ctx context.Context) error {
+				view, err := cluster.View(ctx)
+				if err != nil {
+					return err
+				}
+				running := 0
+				for _, in := range view.Instances {
+					if in.Status == "running" {
+						running++
+					}
+				}
+				if running == 0 {
+					return fmt.Errorf("no dispatch instance running")
+				}
+				return nil
+			}},
 			{Name: "Gateway", Role: "Rider Stream API (gRPC)", Check: demoapi.TCPCheck(gatewayAddr)},
 			{Name: "Location service", Role: "Kafka -> live rider index", Check: demoapi.HTTPCheck(locationMetrics)},
 			{Name: "Kafka", Role: "Event backbone", Check: func(ctx context.Context) error { return kc.Ping(ctx) }},
@@ -185,7 +206,9 @@ func mainErr() error {
 	wsShutdown, closeStreams := context.WithCancel(context.Background())
 	defer closeStreams()
 
-	api := demoapi.New(wsShutdown, log, demoapi.Options{Version: version, Hub: hub, Simulator: sim, Jobs: demoapi.NewJobsProxy(jobsURL)})
+	api := demoapi.New(wsShutdown, log, demoapi.Options{
+		Version: version, Hub: hub, Simulator: sim, Jobs: demoapi.NewJobsProxy(jobsURL), Cluster: cluster,
+	})
 	srv := &http.Server{
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

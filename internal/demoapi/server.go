@@ -56,6 +56,7 @@ type Server struct {
 	hub       *Hub
 	sim       SimulatorControl // nil: simulator controls disabled
 	jobs      *JobsProxy       // nil: job controls disabled
+	cluster   *Cluster         // nil: failure demos disabled
 	// shutdown is cancelled when the HTTP server shuts down. WebSocket
 	// connections are long-lived and http.Server.Shutdown does not wait for
 	// or close them, so each one watches this context and closes itself.
@@ -69,6 +70,7 @@ type Options struct {
 	Hub       *Hub             // live messages to broadcast (default: empty hub)
 	Simulator SimulatorControl // optional
 	Jobs      *JobsProxy       // optional
+	Cluster   *Cluster         // optional
 }
 
 // SimulatorControl changes the simulated fleet.
@@ -93,6 +95,7 @@ func New(shutdown context.Context, log *slog.Logger, opts Options) *Server {
 		hub:       opts.Hub,
 		sim:       opts.Simulator,
 		jobs:      opts.Jobs,
+		cluster:   opts.Cluster,
 		shutdown:  shutdown,
 	}
 }
@@ -109,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/jobs", s.handleCreateJob)
 	mux.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.handleCancelJob)
+	mux.HandleFunc("POST /api/dispatch/{id}/{action}", s.handleDispatchSignal)
 	return mux
 }
 
@@ -266,6 +270,26 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.forward(w, r, http.MethodPost, "/v1/jobs/"+url.PathEscape(r.PathValue("id"))+"/cancel", []byte("{}"))
+}
+
+// handleDispatchSignal runs a failure demo: kill, pause or resume a
+// dispatch instance.
+func (s *Server) handleDispatchSignal(w http.ResponseWriter, r *http.Request) {
+	if !s.writeAllowed(w, r) {
+		return
+	}
+	if s.cluster == nil {
+		http.Error(w, "failure demos not configured", http.StatusServiceUnavailable)
+		return
+	}
+	id, action := r.PathValue("id"), r.PathValue("action")
+	if err := s.cluster.Signal(r.Context(), id, action); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	s.log.Warn("failure demo", "instance", id, "action", action)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"ok":true}`))
 }
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, method, path string, body []byte) {

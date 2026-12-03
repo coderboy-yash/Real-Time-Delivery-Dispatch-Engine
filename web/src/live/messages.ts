@@ -88,9 +88,37 @@ export type Stats = {
   components: Component[] | null;
 };
 
+export type InstanceStatus = "running" | "paused" | "down";
+
+export type DispatchInstance = {
+  id: string;
+  pid: number;
+  status: InstanceStatus;
+  partitions: number[] | null;
+  epochs: Record<string, number> | null;
+  openJobs: number;
+  lastSeenMsAgo: number;
+};
+
+export type Zone = {
+  id: string;
+  partition: number;
+  owner: string; // instance ID, "" if nobody
+  ring: [number, number][];
+};
+
+export type ClusterEvent = { at: number; instance: string; kind: string; msg: string };
+
+export type ClusterView = {
+  instances: DispatchInstance[];
+  zones: Zone[];
+  events: ClusterEvent[];
+};
+
 export type ServerMessage =
   | { type: "hello"; data: Hello }
   | { type: "heartbeat"; data: Heartbeat }
   | { type: "riders"; data: RidersSnapshot }
   | { type: "stats"; data: Stats }
-  | { type: "jobs"; data: { jobs: Job[] } };
+  | { type: "jobs"; data: { jobs: Job[] } }
+  | { type: "cluster"; data: ClusterView };

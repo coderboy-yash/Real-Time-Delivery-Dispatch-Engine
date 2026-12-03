@@ -3,15 +3,22 @@ import { CityMap, type Draft } from "../map/CityMap";
 import { SimulatorPanel } from "../panels/SimulatorPanel";
 import { JobsPanel, useJobDetail } from "../panels/JobsPanel";
 import { JobDetail } from "../panels/JobDetail";
-import type { Job, Point, RidersSnapshot, Stats } from "../live/messages";
+import type { ClusterView, Job, Point, RidersSnapshot, Stats } from "../live/messages";
+import { ClusterEvents, ClusterPanel } from "../panels/ClusterPanel";
 import { num } from "../lib/format";
 import { Kpi, Panel } from "../ui/Panel";
 
-export function LiveOps(props: { riders: RidersSnapshot | null; stats: Stats | null; jobs: Job[] }) {
+export function LiveOps(props: {
+  riders: RidersSnapshot | null;
+  stats: Stats | null;
+  jobs: Job[];
+  cluster: ClusterView | null;
+}) {
   const s = props.stats;
   const js = s?.jobs;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [showZones, setShowZones] = useState(true);
   const detail = useJobDetail(selected);
 
   const onMapClick = (p: Point) => {
@@ -33,7 +40,18 @@ export function LiveOps(props: { riders: RidersSnapshot | null; stats: Stats | n
           draft={draft}
           onMapClick={onMapClick}
           onSelectJob={setSelected}
+          zones={props.cluster?.zones ?? null}
+          showZones={showZones}
         />
+        <button
+          onClick={() => setShowZones((v) => !v)}
+          className={`absolute left-3 top-3 rounded border px-2.5 py-1 text-[12px] backdrop-blur ${
+            showZones ? "border-red-500/50 bg-black/80 text-neutral-100" : "border-white/15 bg-black/60 text-neutral-400"
+          }`}
+          title="Show which dispatch instance owns each zone of the city"
+        >
+          {showZones ? "Zones: on" : "Zones: off"}
+        </button>
         {draft && (
           <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded border border-red-500/50 bg-black/85 px-3 py-1.5 text-[12px] text-neutral-100">
             {!draft.pickup
@@ -82,6 +100,9 @@ export function LiveOps(props: { riders: RidersSnapshot | null; stats: Stats | n
           selectedJobId={selected}
           onSelect={setSelected}
         />
+
+        <ClusterPanel cluster={props.cluster} />
+        <ClusterEvents cluster={props.cluster} />
 
         <SimulatorPanel sim={s?.simulator ?? null} />
 
