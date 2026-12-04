@@ -28,9 +28,10 @@ type AgentSource interface {
 // maxBulk is the Agents API's per-call limit.
 const maxBulk = 500
 
-// AgentsClient provisions agents through the public Agents API, exactly as a
-// platform importing its rider list would (POST /v1/agents/bulk). Agents are
-// matched by externalId "sim-00042", so restarting the simulator reuses them.
+// AgentsClient gets login tokens for simulated drivers through the public
+// API, exactly as a platform's backend does for its own drivers
+// (POST /v1/agents/tokens): driver "sim-00042" with a name and vehicle. The
+// engine stores none of it; the details travel in the tokens.
 type AgentsClient struct {
 	baseURL string
 	apiKey  string
@@ -52,25 +53,26 @@ func (c *AgentsClient) Provision(ctx context.Context, from, n int) ([]Credential
 		for i := range list {
 			idx := start + i
 			list[i] = map[string]string{
-				"externalId": fmt.Sprintf("sim-%05d", idx),
-				"name":       simName(idx),
-				"vehicle":    simVehicle(idx),
+				"id":      fmt.Sprintf("sim-%05d", idx),
+				"name":    simName(idx),
+				"vehicle": simVehicle(idx),
 			}
 		}
 		var resp struct {
-			Agents []struct {
-				ID    string `json:"id"`
-				Token string `json:"token"`
-			} `json:"agents"`
+			Tokens []struct {
+				AgentID string `json:"agentId"`
+				Token   string `json:"token"`
+			} `json:"tokens"`
 		}
-		if err := c.post(ctx, "/v1/agents/bulk", map[string]any{"agents": list}, &resp); err != nil {
+		// Long-lived tokens: the simulator runs for hours without refreshing.
+		if err := c.post(ctx, "/v1/agents/tokens", map[string]any{"agents": list, "ttlHours": 72}, &resp); err != nil {
 			return nil, err
 		}
-		if len(resp.Agents) != size {
-			return nil, fmt.Errorf("agents API returned %d agents, want %d", len(resp.Agents), size)
+		if len(resp.Tokens) != size {
+			return nil, fmt.Errorf("agents API returned %d tokens, want %d", len(resp.Tokens), size)
 		}
-		for _, a := range resp.Agents {
-			out = append(out, Credential{ID: a.ID, Token: a.Token})
+		for _, a := range resp.Tokens {
+			out = append(out, Credential{ID: a.AgentID, Token: a.Token})
 		}
 	}
 	return out, nil

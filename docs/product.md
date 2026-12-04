@@ -24,8 +24,9 @@ offer management.
 *Company names are examples of the kind of platform this is for; this is an
 independent project, not affiliated with or used by them.*
 
-Each platform is a **tenant**: its riders, jobs and settings are isolated
-from every other tenant.
+Each platform is a **tenant**: its drivers and jobs are isolated from every
+other tenant. The engine stores no master data — restaurants, customers and
+drivers stay in the platform's systems and arrive with each request.
 
 ## How a platform integrates
 
@@ -43,8 +44,8 @@ from every other tenant.
 | **Rider Stream API** — one gRPC stream per rider: location in, offers out | Live (v0.1) |
 | **Live operations console** — every rider on a city map, pipeline health | Live (v0.1) |
 | **Tenants and API keys** — isolated fleets per platform, keys per tenant | Live |
-| **Agents API** — each platform's own riders, signed login tokens, instant deactivation | Live |
-| **Sites** — fixed pickup points (restaurants, stores); jobs by `siteId` or coordinates | Live |
+| **Driver tokens** — the platform's own drivers log in with signed tokens; no driver records kept; instant blocking | Live |
+| **Tracking widget** — per-job tracking token, embeddable live map with driver and ETA | Live |
 | **Jobs API** — REST, idempotent `POST /v1/jobs`, OpenAPI spec | Live |
 | **Webhooks** — signed (HMAC), retried, delivered at least once | Next |
 | **Dispatch policies per tenant** — vehicle type, max pickup ETA, offer timeout, batching window | Next |

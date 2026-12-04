@@ -1,14 +1,16 @@
-// Package agents manages an app's riders ("agents") and the tokens their
-// app uses to connect to the Rider Stream API.
+// Package agents handles a platform's delivery partners ("agents") WITHOUT
+// keeping a directory of them: the platform owns its drivers' records.
 //
-// Agent tokens are signed, self-contained credentials:
+// The platform's backend asks for a login token for one of ITS drivers,
+// passing the driver's ID, name and vehicle. They travel inside the signed
+// token:
 //
 //	at_<base64url(claims JSON)>.<base64url(HMAC-SHA256(secret, claims))>
 //
-// The gateway verifies them without a database round-trip on every
-// connect; changing any byte of the claims breaks the signature. They
-// expire (30 days by default). Deactivating an agent blocks its tokens
-// immediately via a deny-list the gateway checks, and disconnects it.
+// The gateway verifies it with no database call; changing any byte breaks
+// the signature. The engine knows a driver only while they are online
+// (live position, state and display details in Valkey, all expiring).
+// Blocking a driver is an expiring deny-list entry plus an instant kick.
 package agents
 
 import (
@@ -26,14 +28,36 @@ import (
 // issues tokens, and the gateway, which checks them).
 const DevTokenSecret = "dev-agent-token-secret-local-only"
 
-// DefaultTokenTTL is how long an agent token is valid.
-const DefaultTokenTTL = 30 * 24 * time.Hour
+// Token lifetimes: platforms choose up to MaxTokenTTL (and refresh).
+const (
+	DefaultTokenTTL = 24 * time.Hour
+	MaxTokenTTL     = 30 * 24 * time.Hour
+)
 
-// Claims are what an agent token proves.
+// Claims are what an agent token proves: which platform, which of its
+// drivers, and how to show that driver to a customer.
 type Claims struct {
 	AppID   string `json:"a"`
-	AgentID string `json:"g"`
+	AgentID string `json:"g"` // the platform's own driver ID
+	Name    string `json:"n,omitempty"`
+	Vehicle string `json:"v,omitempty"`
 	Expires int64  `json:"e"` // unix seconds
+}
+
+// RiderID is the engine-wide ID of a platform's driver: driver IDs are the
+// platform's own, so two platforms may both have a driver "17".
+func (c Claims) RiderID() string { return RiderID(c.AppID, c.AgentID) }
+
+// RiderID joins an app and its driver ID.
+func RiderID(appID, agentID string) string { return appID + "/" + agentID }
+
+// AgentIDOf returns the platform's driver ID inside a rider ID of appID
+// (riderID unchanged if it is not one of appID's).
+func AgentIDOf(appID, riderID string) string {
+	if id, ok := strings.CutPrefix(riderID, appID+"/"); ok {
+		return id
+	}
+	return riderID
 }
 
 // Errors.
@@ -44,9 +68,10 @@ var (
 
 var b64 = base64.RawURLEncoding
 
-// Sign issues a token for an agent.
-func Sign(secret []byte, appID, agentID string, ttl time.Duration, now time.Time) string {
-	payload, _ := json.Marshal(Claims{AppID: appID, AgentID: agentID, Expires: now.Add(ttl).Unix()})
+// Sign issues a token. Expires in c is ignored: set from now and ttl.
+func Sign(secret []byte, c Claims, ttl time.Duration, now time.Time) string {
+	c.Expires = now.Add(ttl).Unix()
+	payload, _ := json.Marshal(c)
 	p := b64.EncodeToString(payload)
 	return "at_" + p + "." + b64.EncodeToString(mac(secret, p))
 }

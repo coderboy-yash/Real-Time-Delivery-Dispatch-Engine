@@ -13,12 +13,17 @@
 //	ALLOW_SIGNUP    open app sign-up via POST /v1/apps (default true: local sandbox)
 //	DISPATCH_SANDBOX_KEY  secret key seeded for the local sandbox app
 //	AGENT_TOKEN_SECRET  signs agent tokens; must match the gateway's (default: dev-only)
+//	TRACKING_TOKEN_SECRET  signs customer tracking links (default: dev-only)
+//	TRACKING_PAGE_URL   hosted tracking page (default http://localhost:5173/track.html)
+//	JOB_RETENTION       delete finished jobs this long after they end (default 168h);
+//	                    the platform keeps its own order history
 //	LOG_LEVEL       debug | info | warn | error (default info)
 package main
 
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -30,7 +35,6 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
-	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobsapi"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
@@ -41,7 +45,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/metrics"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/run"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
-	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/sites"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/tracking"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -67,6 +71,9 @@ func mainErr() error {
 	allowSignup := env.Bool("ALLOW_SIGNUP", true)
 	sandboxKey := env.String("DISPATCH_SANDBOX_KEY", apps.DevSandboxKey)
 	tokenSecret := env.String("AGENT_TOKEN_SECRET", agents.DevTokenSecret)
+	retention := env.Duration("JOB_RETENTION", 7*24*time.Hour)
+	trackingSecret := env.String("TRACKING_TOKEN_SECRET", tracking.DevSecret)
+	trackingPage := env.String("TRACKING_PAGE_URL", "http://localhost:5173/track.html")
 	levelName := env.String("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
 		return err
@@ -113,14 +120,18 @@ func mainErr() error {
 		return fmt.Errorf("valkey: %w", err)
 	}
 	defer vk.Close()
+	live := agents.NewLive(vk)
 	api := jobsapi.New(store, valhalla.New(valhallaURL, 3*time.Second), log, jobsapi.Options{
 		Apps:        appStore,
 		Limiter:     ratelimit.New(vk, float64(ratePerSec), 2*ratePerSec),
 		AllowSignup: allowSignup,
-		Agents:      agents.NewStore(pool, vk, []byte(tokenSecret)),
+		Agents:      &live,
+		AgentSecret: []byte(tokenSecret),
 		Locations:   location.NewStore(vk),
 		Riders:      dispatch.NewRiders(vk),
-		Sites:       sites.NewStore(pool, geo.Bengaluru),
+		// Customer tracking links: signed per job, opened in the hosted page.
+		TrackingSecret: []byte(trackingSecret),
+		TrackingPage:   trackingPage,
 	})
 	publisher := outbox.New(pool, producer, log, reg, 50*time.Millisecond)
 
@@ -140,5 +151,27 @@ func mainErr() error {
 		run.HTTPServer(apiServer, ln, 10*time.Second),
 		run.HTTPServer(metricsServer, metricsLn, 5*time.Second),
 		publisher.Run,
+		func(ctx context.Context) error { return purgeLoop(ctx, store, retention, log) },
 	)
+}
+
+// purgeLoop deletes finished jobs older than the retention window, hourly.
+// Several jobs-service instances may run it at once: deletes are idempotent.
+func purgeLoop(ctx context.Context, store *jobs.Store, retention time.Duration, log *slog.Logger) error {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		n, err := store.Purge(ctx, time.Now().Add(-retention), 1000)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Warn("purge of old jobs failed", "error", err)
+		case n > 0:
+			log.Info("purged finished jobs", "jobs", n, "older_than", retention.String())
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
 }

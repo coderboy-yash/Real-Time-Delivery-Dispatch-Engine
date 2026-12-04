@@ -11,7 +11,7 @@ import (
 
 // Apps share the engine but never each other's riders: a job is offered only
 // to riders of the app that created it, however close another app's rider is.
-// A deactivated agent gets no offers even while still on the map.
+// A blocked agent gets no offers even while still on the map.
 func TestTenantIsolation(t *testing.T) {
 	var (
 		atPickup = geo.LatLng{Lat: 12.9718, Lng: 77.6413} // ~30 m from the pickup
@@ -42,13 +42,13 @@ func TestTenantIsolation(t *testing.T) {
 		}
 	})
 
-	t.Run("a deactivated agent gets no offers", func(t *testing.T) {
+	t.Run("a blocked agent gets no offers", func(t *testing.T) {
 		e.placeRider(t, "agt_sandbox_off", atPickup)
-		if err := e.vk.Do(e.ctx, e.vk.B().Sadd().Key(agents.KeyInactive).Member("agt_sandbox_off").Build()).Error(); err != nil {
+		if err := e.vk.Do(e.ctx, e.vk.B().Set().Key(agents.BlockedKey("agt_sandbox_off")).Value("1").Build()).Error(); err != nil {
 			t.Fatal(err)
 		}
 		// agt_sandbox_far is busy with the first job's offer; the only free
-		// sandbox rider left is the deactivated one, so nobody is offered.
+		// sandbox rider left is the blocked one, so nobody is offered.
 		job := e.newJob(t, pickup)
 		offers, err := e.store.PendingOffers(e.ctx, allPartitions)
 		if err != nil {
@@ -56,7 +56,7 @@ func TestTenantIsolation(t *testing.T) {
 		}
 		for _, o := range offers {
 			if o.JobID == job.ID {
-				t.Fatalf("job offered to %s; the only free rider is deactivated", o.RiderID)
+				t.Fatalf("job offered to %s; the only free rider is blocked", o.RiderID)
 			}
 		}
 	})

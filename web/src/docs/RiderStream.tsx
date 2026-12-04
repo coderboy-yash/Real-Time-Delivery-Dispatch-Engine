@@ -95,7 +95,7 @@ export function RiderStreamDocs() {
               </tr>
             </thead>
             <tbody className="text-neutral-300">
-              <Row dir="App → Engine" msg="Hello { agent_token }" note="Must be the first message, within 5 s. Token from POST /v1/agents." />
+              <Row dir="App → Engine" msg="Hello { agent_token }" note="Must be the first message, within 5 s. Token from POST /v1/agents/{id}/token." />
               <Row
                 dir="App → Engine"
                 msg="LocationUpdate { position, heading_degrees, speed_mps, recorded_at }"
@@ -118,7 +118,7 @@ export function RiderStreamDocs() {
             <li>· Late or duplicate updates never overwrite a newer position</li>
             <li>· Silent for 30 s → rider marked offline</li>
             <li>
-              · Invalid or expired token → <span className="font-mono">UNAUTHENTICATED</span>; deactivated agent →{" "}
+              · Invalid or expired token → <span className="font-mono">UNAUTHENTICATED</span>; blocked driver →{" "}
               <span className="font-mono">PERMISSION_DENIED</span>
             </li>
             <li>
@@ -152,7 +152,7 @@ export function RiderStreamDocs() {
         <Panel title="Try the Rider Stream API with grpcurl">
           <Code>{GRPCURL}</Code>
           <p className="mt-2 text-[12px] text-neutral-500">
-            Use a token from <span className="font-mono">POST /v1/agents</span>. The rider appears on the Live
+            Use a token from <span className="font-mono">POST /v1/agents/{"{id}"}/token</span>. The rider appears on the Live
             operations map within about a second.
           </p>
         </Panel>

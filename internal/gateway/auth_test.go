@@ -17,6 +17,11 @@ var tokenSecret = []byte("gateway-test-secret")
 type denyList map[string]bool
 
 func (d denyList) IsInactive(_ context.Context, id string) (bool, error) { return d[id], nil }
+func (d denyList) Remember(context.Context, agents.Claims) error         { return nil }
+
+func token(app, agent string, ttl time.Duration, at time.Time) string {
+	return agents.Sign(tokenSecret, agents.Claims{AppID: app, AgentID: agent, Name: "Ravi Kumar", Vehicle: "bike"}, ttl, at)
+}
 
 func (h *harness) connectWithToken(t *testing.T, token string) riderv1.RiderService_ConnectClient {
 	t.Helper()
@@ -32,13 +37,14 @@ func (h *harness) connectWithToken(t *testing.T, token string) riderv1.RiderServ
 
 func TestAgentTokenIdentifiesAppAndRider(t *testing.T) {
 	h := start(t, Options{TokenSecret: tokenSecret})
-	stream := h.connectWithToken(t, agents.Sign(tokenSecret, "app_fork", "agt_1", time.Hour, now))
+	stream := h.connectWithToken(t, token("app_fork", "agt_1", time.Hour, now))
 
 	send(t, stream, location(mgRoad, now.Add(-time.Second)))
 	h.waitForEvents(t, 1)
 	ev := h.pub.all()[0]
-	if ev.GetAppId() != "app_fork" || ev.GetRiderId() != "agt_1" {
-		t.Fatalf("event app=%q rider=%q, want app_fork/agt_1 from the token", ev.GetAppId(), ev.GetRiderId())
+	// The platform's driver ID is namespaced by app: two platforms may both have a "17".
+	if ev.GetAppId() != "app_fork" || ev.GetRiderId() != "app_fork/agt_1" {
+		t.Fatalf("event app=%q rider=%q, want app_fork and app_fork/agt_1 from the token", ev.GetAppId(), ev.GetRiderId())
 	}
 }
 
@@ -49,10 +55,10 @@ func TestRejectedHellos(t *testing.T) {
 		deny  denyList
 		want  codes.Code
 	}{
-		{"tampered token", &riderv1.Hello{AgentToken: agents.Sign([]byte("other"), "app_fork", "agt_1", time.Hour, now)}, nil, codes.Unauthenticated},
-		{"expired token", &riderv1.Hello{AgentToken: agents.Sign(tokenSecret, "app_fork", "agt_1", time.Hour, now.Add(-2*time.Hour))}, nil, codes.Unauthenticated},
+		{"tampered token", &riderv1.Hello{AgentToken: agents.Sign([]byte("other"), agents.Claims{AppID: "app_fork", AgentID: "agt_1"}, time.Hour, now)}, nil, codes.Unauthenticated},
+		{"expired token", &riderv1.Hello{AgentToken: token("app_fork", "agt_1", time.Hour, now.Add(-2*time.Hour))}, nil, codes.Unauthenticated},
 		{"rider ID without a token", &riderv1.Hello{RiderId: "rider-1"}, nil, codes.Unauthenticated},
-		{"deactivated agent", &riderv1.Hello{AgentToken: agents.Sign(tokenSecret, "app_fork", "agt_off", time.Hour, now)}, denyList{"agt_off": true}, codes.PermissionDenied},
+		{"blocked agent", &riderv1.Hello{AgentToken: token("app_fork", "agt_off", time.Hour, now)}, denyList{"app_fork/agt_off": true}, codes.PermissionDenied},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -75,12 +81,12 @@ func TestRejectedHellos(t *testing.T) {
 
 func TestKickDisconnectsAgent(t *testing.T) {
 	h := start(t, Options{TokenSecret: tokenSecret})
-	stream := h.connectWithToken(t, agents.Sign(tokenSecret, "app_fork", "agt_1", time.Hour, now))
+	stream := h.connectWithToken(t, token("app_fork", "agt_1", time.Hour, now))
 	send(t, stream, location(mgRoad, now))
 	h.waitForEvents(t, 1) // connected and registered
 
 	deadline := time.Now().Add(2 * time.Second)
-	for !h.server.Inboxes().Kick("agt_1") {
+	for !h.server.Inboxes().Kick("app_fork/agt_1") {
 		if time.Now().After(deadline) {
 			t.Fatal("agent never registered an inbox")
 		}

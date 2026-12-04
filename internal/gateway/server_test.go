@@ -176,7 +176,7 @@ func TestValidUpdateBecomesEvent(t *testing.T) {
 	ev := h.pub.all()[0]
 	wantRegion, _ := geo.RegionOf(geo.LatLng{Lat: mgRoad.Lat, Lng: mgRoad.Lng})
 	switch {
-	case ev.GetRiderId() != "rider-1":
+	case ev.GetRiderId() != "app_sandbox/rider-1": // anonymous riders belong to the sandbox app
 		t.Errorf("rider_id = %q", ev.GetRiderId())
 	case ev.GetRegionId() != string(wantRegion):
 		t.Errorf("region_id = %q, want %q", ev.GetRegionId(), wantRegion)
@@ -267,7 +267,7 @@ func TestOfferIsDeliveredToTheConnectedRider(t *testing.T) {
 	}}}
 	// The stream registers its inbox right after Hello; retry until it has.
 	deadline := time.Now().Add(2 * time.Second)
-	for !h.server.Inboxes().Deliver("rider-7", offer) {
+	for !h.server.Inboxes().Deliver("app_sandbox/rider-7", offer) {
 		if time.Now().After(deadline) {
 			t.Fatal("rider never registered an inbox")
 		}
@@ -307,11 +307,11 @@ func TestAnswersAndTripUpdatesBecomeRiderEvents(t *testing.T) {
 		t.Fatalf("%d rider events, want 2", len(evs))
 	}
 	a := evs[0].GetOfferAnswered()
-	if a.GetRiderId() != "rider-8" || a.GetOfferId() != "offer-9" || !a.GetAccepted() || a.GetEventId() == "" {
+	if a.GetRiderId() != "app_sandbox/rider-8" || a.GetOfferId() != "offer-9" || !a.GetAccepted() || a.GetEventId() == "" {
 		t.Errorf("offer answer event = %v", a)
 	}
 	tr := evs[1].GetTripProgressed()
-	if tr.GetRiderId() != "rider-8" || tr.GetJobId() != "job-9" || tr.GetStage() != riderv1.TripUpdate_STAGE_PICKED_UP {
+	if tr.GetRiderId() != "app_sandbox/rider-8" || tr.GetJobId() != "job-9" || tr.GetStage() != riderv1.TripUpdate_STAGE_PICKED_UP {
 		t.Errorf("trip event = %v", tr)
 	}
 }

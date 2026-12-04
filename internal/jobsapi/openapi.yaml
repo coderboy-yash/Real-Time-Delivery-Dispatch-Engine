@@ -21,8 +21,10 @@ info:
     - Every status change is recorded in the job's timeline.
     - Jobs are offered only to the creating app's own agents.
 
-    **Agents** are your riders. Add them here, give each its login token,
-    and your rider app connects to the Rider Stream with that token.
+    **Dispatch Engine stores no master data.** Your restaurants, stores,
+    customers and drivers stay in your systems: send pickup and drop
+    details with each job, and your driver's details when you ask for their
+    login token. Finished jobs are deleted after 7 days.
 servers:
   - url: http://127.0.0.1:8080
     description: Local sandbox
@@ -176,51 +178,93 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
-  /v1/agents:
+  /v1/jobs/{id}/tracking:
     post:
-      summary: Add an agent (returns its login token)
-      operationId: createAgent
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/NewAgent" }
-      responses:
-        "201":
-          description: Created. Hand `token` to the agent's app; it connects to the Rider Stream with it.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Agent" }
-        "409": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
-    get:
-      summary: List your agents with live status and position
-      operationId: listAgents
+      summary: Get a live-tracking link for your customer
+      operationId: createTrackingLink
+      description: |
+        Returns a signed token for this one job (valid 24 h) and the URL of the
+        hosted tracking page. Show it to your customer — embed it with
+        `<dispatch-tracking token="…">` or open the URL. No API key ever
+        reaches the browser.
+      parameters:
+        - { $ref: "#/components/parameters/JobID" }
       responses:
         "200":
-          description: Every agent of the calling app, oldest first, and how many are in each status.
+          description: The link.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  agents:
-                    type: array
-                    items: { $ref: "#/components/schemas/Agent" }
-                  counts:
-                    type: object
-                    additionalProperties: { type: integer }
-                    example: { available: 41, on_job: 12, offline: 7 }
+                  token: { type: string, example: tt_eyJhIjoi... }
+                  url: { type: string, example: "http://localhost:5173/track.html#tt_eyJhIjoi..." }
+                  expiresAt: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/Error" }
 
-  /v1/agents/bulk:
-    post:
-      summary: Create or update up to 500 agents by externalId
-      operationId: upsertAgents
+  /v1/tracking/{token}:
+    get:
+      summary: One delivery, as the customer sees it (public)
+      operationId: getTracking
       description: |
-        Sync your existing rider list in one call. Agents are matched on
-        `externalId` (required here): new ones are created, existing ones
-        updated. Every agent in the response carries a fresh token. All or
-        nothing: one invalid agent fails the whole call.
+        No API key: the token is the credential and covers one job. Returns
+        only what a customer may see — stage, pickup name, partner's first
+        name and vehicle, live position while the delivery is under way, the
+        road path to the next stop and an ETA. Used by the hosted tracking
+        page; poll every few seconds.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The delivery.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tracking" }
+        "404": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+
+  /v1/agents/{id}/token:
+    post:
+      summary: Login token for one of your drivers
+      operationId: issueAgentToken
+      description: |
+        `id` is YOUR driver ID. Pass how to show the driver to customers;
+        it travels inside the signed token — Dispatch Engine keeps no driver
+        records. Your rider app sends the token in `Hello` on the Rider Stream.
+      parameters:
+        - { $ref: "#/components/parameters/AgentID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 80, example: Ravi Kumar }
+                vehicle: { type: string, enum: [bicycle, bike, scooter, car], default: bike }
+                ttlHours: { type: integer, default: 24, maximum: 720, description: "Token lifetime; refresh before it ends." }
+      responses:
+        "200":
+          description: The token.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  agentId: { type: string, example: rider-17 }
+                  token: { type: string, example: at_eyJhIjoi... }
+                  expiresAt: { type: string, format: date-time }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/agents/tokens:
+    post:
+      summary: Tokens for up to 500 drivers at once
+      operationId: issueAgentTokens
       requestBody:
         required: true
         content:
@@ -232,10 +276,40 @@ paths:
                 agents:
                   type: array
                   maxItems: 500
-                  items: { $ref: "#/components/schemas/NewAgent" }
+                  items:
+                    type: object
+                    required: [id, name]
+                    properties:
+                      id: { type: string, description: "Your driver ID." }
+                      name: { type: string }
+                      vehicle: { type: string, enum: [bicycle, bike, scooter, car] }
+                ttlHours: { type: integer, default: 24, maximum: 720 }
       responses:
         "200":
-          description: The agents, in request order, each with a token.
+          description: One token per driver, in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        agentId: { type: string }
+                        token: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/agents:
+    get:
+      summary: Your drivers online now, and those you blocked
+      operationId: listAgents
+      description: Live view only — a driver appears once their app connects. Offline drivers are not listed.
+      responses:
+        "200":
+          description: Online and blocked drivers, with counts per status.
           content:
             application/json:
               schema:
@@ -244,149 +318,57 @@ paths:
                   agents:
                     type: array
                     items: { $ref: "#/components/schemas/Agent" }
-        "422": { $ref: "#/components/responses/Error" }
+                  counts:
+                    type: object
+                    additionalProperties: { type: integer }
+                    example: { available: 41, on_job: 12, blocked: 1 }
 
   /v1/agents/{id}:
     get:
-      summary: Get one agent
+      summary: One driver's live status
       operationId: getAgent
       parameters:
         - { $ref: "#/components/parameters/AgentID" }
       responses:
         "200":
-          description: The agent.
+          description: The driver (offline if not connected).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Agent" }
-        "404": { $ref: "#/components/responses/Error" }
 
-  /v1/agents/{id}/token:
+  /v1/agents/{id}/block:
     post:
-      summary: Issue a new login token
-      operationId: issueAgentToken
-      description: For a new phone or a lost token. Older tokens stay valid until they expire — deactivate the agent to block them all.
-      parameters:
-        - { $ref: "#/components/parameters/AgentID" }
-      responses:
-        "200":
-          description: A fresh token (valid 30 days).
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  agentId: { type: string }
-                  token: { type: string, example: at_eyJhIjoi... }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-
-  /v1/agents/{id}/deactivate:
-    post:
-      summary: Deactivate an agent (takes effect at once)
-      operationId: deactivateAgent
+      summary: Block a driver at once
+      operationId: blockAgent
       description: |
-        The agent is disconnected from the Rider Stream within a second, its
-        tokens stop working, and it receives no more offers. A trip already
-        in progress can still be completed by your support team.
+        Disconnects the driver within a second, refuses their tokens and stops
+        offers. Lasts `hours` (default and maximum: 720, the longest a token
+        can live) or until unblocked.
       parameters:
         - { $ref: "#/components/parameters/AgentID" }
-      responses:
-        "200":
-          description: Deactivated.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Agent" }
-        "404": { $ref: "#/components/responses/Error" }
-
-  /v1/agents/{id}/activate:
-    post:
-      summary: Activate an agent again
-      operationId: activateAgent
-      parameters:
-        - { $ref: "#/components/parameters/AgentID" }
-      responses:
-        "200":
-          description: Active. Issue a new token if the old ones expired.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Agent" }
-        "404": { $ref: "#/components/responses/Error" }
-
-  /v1/sites:
-    post:
-      summary: Add a site (a fixed pickup point)
-      operationId: createSite
-      description: A restaurant, dark store or warehouse. Then create jobs with `siteId` instead of coordinates.
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/NewSite" }
-      responses:
-        "201":
-          description: Created.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Site" }
-        "409": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
-    get:
-      summary: List your sites with recent job counts
-      operationId: listSites
-      parameters:
-        - name: includeArchived
-          in: query
-          schema: { type: boolean, default: false }
-      responses:
-        "200":
-          description: Your sites, oldest first.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  sites:
-                    type: array
-                    items: { $ref: "#/components/schemas/Site" }
-
-  /v1/sites/{id}:
-    get:
-      summary: Get one site
-      operationId: getSite
-      parameters:
-        - { $ref: "#/components/parameters/SiteID" }
-      responses:
-        "200":
-          description: The site.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Site" }
-        "404": { $ref: "#/components/responses/Error" }
-    patch:
-      summary: Rename, move or archive a site
-      operationId: updateSite
-      description: Send only the fields to change. `active=false` archives the site (no new jobs; existing jobs continue).
-      parameters:
-        - { $ref: "#/components/parameters/SiteID" }
-      requestBody:
-        required: true
         content:
           application/json:
             schema:
               type: object
               properties:
-                name: { type: string }
-                address: { type: string }
-                location: { $ref: "#/components/schemas/Point" }
-                active: { type: boolean }
+                hours: { type: integer, maximum: 720 }
       responses:
         "200":
-          description: Updated.
+          description: Blocked.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Site" }
-        "404": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
+              schema: { $ref: "#/components/schemas/Agent" }
+
+  /v1/agents/{id}/unblock:
+    post:
+      summary: Unblock a driver
+      operationId: unblockAgent
+      parameters:
+        - { $ref: "#/components/parameters/AgentID" }
+      responses:
+        "200":
+          description: Unblocked.
 
 components:
   securitySchemes:
@@ -406,13 +388,8 @@ components:
       name: id
       in: path
       required: true
-      schema: { type: string, example: agt_k2m9x0q7c1v3bz }
-
-    SiteID:
-      name: id
-      in: path
-      required: true
-      schema: { type: string, example: site_4k2m9x0q7c1v }
+      description: Your own driver ID (letters, digits, '.', '_', '-'; up to 64).
+      schema: { type: string, example: rider-17 }
 
   responses:
     Error:
@@ -443,60 +420,69 @@ components:
         createdAt: { type: string, format: date-time }
         revokedAt: { type: string, format: date-time }
 
-    NewAgent:
+    Tracking:
       type: object
-      required: [name]
       properties:
-        name: { type: string, maxLength: 80, example: Ravi Kumar }
-        phone: { type: string, maxLength: 30, example: "+91 90000 00001" }
-        vehicle: { type: string, enum: [bicycle, bike, scooter, car], default: bike }
-        externalId: { type: string, maxLength: 100, description: "Your own ID for this agent; unique within your app.", example: rider-17 }
+        stage: { type: string, enum: [searching, to_pickup, at_pickup, to_drop, delivered, cancelled, unassigned] }
+        pickup:
+          type: object
+          properties:
+            name: { type: string, example: Italian Darbaar }
+            location: { $ref: "#/components/schemas/Point" }
+        drop:
+          type: object
+          properties:
+            location: { $ref: "#/components/schemas/Point" }
+        route:
+          type: object
+          description: Pickup to drop by road.
+          properties:
+            polyline: { type: string }
+            distanceM: { type: integer }
+            durationS: { type: integer }
+        rider:
+          type: object
+          properties:
+            firstName: { type: string, example: Ravi }
+            vehicle: { type: string }
+            position: { $ref: "#/components/schemas/Point" }
+        leg:
+          type: object
+          description: The partner's road path to the next stop.
+          properties:
+            to: { type: string, enum: [pickup, drop] }
+            polyline: { type: string }
+            durationS: { type: integer }
+            distanceM: { type: integer }
+        etaS: { type: integer, description: "Estimated seconds until delivery." }
+        timeline:
+          type: array
+          items:
+            type: object
+            properties:
+              stage: { type: string }
+              at: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
 
     Agent:
       type: object
       properties:
-        id: { type: string, example: agt_k2m9x0q7c1v3bz, description: "Also the riderId on jobs and offers." }
-        externalId: { type: string }
-        name: { type: string }
-        phone: { type: string }
-        vehicle: { type: string, enum: [bicycle, bike, scooter, car] }
-        active: { type: boolean }
-        status:
-          type: string
-          enum: [offline, available, offered, on_job, deactivated]
-          description: Live state. `offline` until the agent's app connects and reports a location.
+        id: { type: string, description: "Your driver ID (also riderId on jobs)." }
+        status: { type: string, enum: [offline, available, offered, on_job, blocked] }
+        name: { type: string, description: "From the driver's token, while recently online." }
+        vehicle: { type: string }
         position: { $ref: "#/components/schemas/Point" }
-        token: { type: string, description: "Only in responses that just issued one. Store it on the agent's device." }
-        createdAt: { type: string, format: date-time }
-        deactivatedAt: { type: string, format: date-time }
+        blockedUntil: { type: string, format: date-time }
 
-    NewSite:
+    Stop:
       type: object
-      required: [name, location]
+      required: [lat, lng]
+      description: A point plus your details about it. Kept with the job only.
       properties:
-        name: { type: string, maxLength: 100, example: Italian Darbaar }
-        address: { type: string, maxLength: 300, example: "12th Main, Indiranagar" }
-        location: { $ref: "#/components/schemas/Point" }
-        externalId: { type: string, maxLength: 100, description: "Your own ID for this site; unique within your app.", example: rest-1 }
-
-    Site:
-      type: object
-      properties:
-        id: { type: string, example: site_4k2m9x0q7c1v }
-        externalId: { type: string }
-        name: { type: string }
-        address: { type: string }
-        location: { $ref: "#/components/schemas/Point" }
-        regionId: { type: string, description: "City zone (H3 cell) of the site." }
-        active: { type: boolean, description: "false = archived: takes no new jobs." }
-        stats:
-          type: object
-          description: Only in the list.
-          properties:
-            jobsToday: { type: integer, description: "Jobs created in the last 24 h." }
-            openJobs: { type: integer, description: "Jobs not yet delivered or cancelled." }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
+        lat: { type: number, format: double, example: 12.9719 }
+        lng: { type: number, format: double, example: 77.6412 }
+        name: { type: string, example: Italian Darbaar, description: "Shown to the customer when tracking." }
+        ref: { type: string, example: rest-1, description: "Your own ID for this place." }
 
     Point:
       type: object
@@ -507,18 +493,14 @@ components:
 
     CreateJobRequest:
       type: object
-      required: [drop]
+      required: [pickup, drop]
       description: |
-        The pickup is **either** one of your sites (`siteId`) — a restaurant or
-        store — **or** any coordinates (`pickup`), never both. Pickup and drop
-        must be inside the service area and at least 200 m apart.
+        Pickup (e.g. your restaurant) and drop (your customer), each with
+        optional name and ref from your own records. Both inside the service
+        area and at least 200 m apart.
       properties:
-        siteId: { type: string, example: site_4k2m9x0q7c1v, description: "One of your active sites." }
-        pickup: { $ref: "#/components/schemas/Point" }
-        drop: { $ref: "#/components/schemas/Point" }
-      oneOf:
-        - required: [siteId]
-        - required: [pickup]
+        pickup: { $ref: "#/components/schemas/Stop" }
+        drop: { $ref: "#/components/schemas/Stop" }
 
     JobStatus:
       type: string
@@ -535,9 +517,8 @@ components:
         id: { type: string, format: uuid }
         status: { $ref: "#/components/schemas/JobStatus" }
         source: { type: string, enum: [api, console, simulator] }
-        siteId: { type: string, description: "Set when the job was created from one of your sites." }
-        pickup: { $ref: "#/components/schemas/Point" }
-        drop: { $ref: "#/components/schemas/Point" }
+        pickup: { $ref: "#/components/schemas/Stop" }
+        drop: { $ref: "#/components/schemas/Stop" }
         regionId: { type: string, description: "City zone of the pickup (H3 cell)." }
         route:
           type: object

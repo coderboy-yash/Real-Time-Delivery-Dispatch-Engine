@@ -22,7 +22,6 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
-	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/sites"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -79,12 +78,13 @@ func newServerWithValkey(t *testing.T) (*httptest.Server, *apps.Store, valkey.Cl
 	t.Cleanup(vk.Close)
 
 	appStore := apps.NewStore(pool)
+	live := agents.NewLive(vk)
 	api := New(jobs.NewStore(pool), noRoute{}, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{
 		Apps: appStore, AllowSignup: true,
-		Agents:    agents.NewStore(pool, vk, testTokenSecret),
-		Locations: location.NewStore(vk),
-		Riders:    dispatch.NewRiders(vk),
-		Sites:     sites.NewStore(pool, geo.Bengaluru),
+		Agents:      &live,
+		AgentSecret: testTokenSecret,
+		Locations:   location.NewStore(vk),
+		Riders:      dispatch.NewRiders(vk),
 	})
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)

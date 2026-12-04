@@ -22,3 +22,8 @@
 .idea/
 .vscode/
 *.tsbuildinfo
+
+# ForkFleet demo: local keys/orders and installed packages
+/examples/forkfleet/.data/
+/examples/forkfleet/web/node_modules/
+/examples/forkfleet/web/dist/

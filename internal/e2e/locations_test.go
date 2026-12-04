@@ -161,7 +161,7 @@ func inRegion(ctx context.Context, store *location.Store, region geo.RegionID, r
 		return false
 	}
 	for _, r := range riders {
-		if r.ID == riderID {
+		if r.ID == "app_sandbox/"+riderID { // anonymous riders belong to the sandbox app
 			return true
 		}
 	}

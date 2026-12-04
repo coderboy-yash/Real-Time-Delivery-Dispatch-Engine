@@ -349,6 +349,10 @@ func TestEngine(t *testing.T) {
 		job := e.newJob(t, pickup) // instance A offers it
 		offer := e.openOffer(t, job.ID)
 
+		// A's own loop may hit the fence first (its 1 s tick); either way at
+		// least one stale write must be refused, so count from before B.
+		before := testutil.ToFloat64(e.engine.m.fencedWrites)
+
 		// A "freezes". Kafka gives its partitions to B (epochs go up).
 		b := e.startEngine(t, "instance-b")
 		if err := b.Handle(e.ctx, PartitionsAssigned{Partitions: allPartitions}); err != nil {
@@ -357,12 +361,11 @@ func TestEngine(t *testing.T) {
 
 		// A wakes up: its offer timer fires and it tries to expire the offer
 		// with its old epoch. The database must refuse it.
-		before := testutil.ToFloat64(e.engine.m.fencedWrites)
 		if err := e.engine.Handle(e.ctx, offerExpired{offerID: offer.ID, jobID: job.ID}); err != nil {
 			t.Fatal(err)
 		}
-		if got := testutil.ToFloat64(e.engine.m.fencedWrites); got != before+1 {
-			t.Fatalf("fenced writes = %v, want %v", got, before+1)
+		if got := testutil.ToFloat64(e.engine.m.fencedWrites); got < before+1 {
+			t.Fatalf("fenced writes = %v, want at least %v", got, before+1)
 		}
 		if _, still := e.engine.pending[job.ID]; still {
 			t.Error("zombie A should have dropped the job")

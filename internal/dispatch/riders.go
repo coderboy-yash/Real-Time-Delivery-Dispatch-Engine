@@ -93,21 +93,26 @@ func (r *Riders) Nearby(ctx context.Context, appID string, p geo.LatLng, radiusM
 		return nil, nil
 	}
 
-	// Drop riders who are busy or deactivated.
+	// Drop riders who are busy or blocked.
 	ids := make([]string, len(found))
 	for i, c := range found {
 		ids[i] = c.ID
 	}
-	resps := r.client.DoMulti(ctx,
-		r.client.B().Hmget().Key(keyRiderStates).Field(ids...).Build(),
-		r.client.B().Smismember().Key(agents.KeyInactive).Member(ids...).Build())
+	cmds = make(valkey.Commands, 0, len(ids)+1)
+	cmds = append(cmds, r.client.B().Hmget().Key(keyRiderStates).Field(ids...).Build())
+	for _, id := range ids {
+		cmds = append(cmds, r.client.B().Exists().Key(agents.BlockedKey(id)).Build())
+	}
+	resps := r.client.DoMulti(ctx, cmds...)
 	states, err := resps[0].ToArray()
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: rider states: %w", err)
 	}
-	inactive, err := resps[1].AsIntSlice()
-	if err != nil {
-		return nil, fmt.Errorf("dispatch: inactive agents: %w", err)
+	inactive := make([]int64, len(ids))
+	for i := range ids {
+		if inactive[i], err = resps[i+1].AsInt64(); err != nil {
+			return nil, fmt.Errorf("dispatch: blocked agents: %w", err)
+		}
 	}
 	free := found[:0]
 	for i, c := range found {
@@ -115,7 +120,7 @@ func (r *Riders) Nearby(ctx context.Context, appID string, p geo.LatLng, radiusM
 			continue // offered or on a job
 		}
 		if inactive[i] == 1 {
-			continue // deactivated by its app
+			continue // blocked by its platform
 		}
 		free = append(free, c)
 	}

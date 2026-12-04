@@ -10,7 +10,7 @@ import { Docs } from "./pages/Docs";
 const TITLES: Record<Page, { title: string; subtitle: string }> = {
   live: { title: "Live operations", subtitle: "Riders, jobs and assignments across the city, live" },
   system: { title: "System", subtitle: "Health of every component and the guarantees the pipeline gives" },
-  partner: { title: "Partner Console", subtitle: "Register your app; manage keys, agents and pickup sites; see your jobs" },
+  partner: { title: "Partner Console", subtitle: "Register your app; keys, live drivers and jobs" },
   docs: { title: "Docs", subtitle: "Integrate Dispatch Engine into your delivery platform" },
 };
 

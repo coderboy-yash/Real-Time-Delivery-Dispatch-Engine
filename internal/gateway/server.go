@@ -34,15 +34,17 @@ type Publisher interface {
 	PublishRiderEvent(ctx context.Context, riderID string, ev *eventsv1.RiderEvent) error
 }
 
-// AgentChecker says whether an agent was deactivated by its app.
+// AgentChecker says whether a driver is blocked, and remembers how to show
+// a connected driver (name and vehicle from their token) while online.
 type AgentChecker interface {
-	IsInactive(ctx context.Context, agentID string) (bool, error)
+	IsInactive(ctx context.Context, riderID string) (bool, error)
+	Remember(ctx context.Context, c agents.Claims) error
 }
 
 // Options tunes the server. Zero values get sensible defaults.
 type Options struct {
 	TokenSecret    []byte        // verifies agent tokens; required unless only anonymous riders are allowed
-	Agents         AgentChecker  // deny-list of deactivated agents (optional)
+	Agents         AgentChecker  // blocked drivers + live display details (optional)
 	AllowAnonymous bool          // accept Hello{rider_id} without a token, as the sandbox app (dev/tests only)
 	HelloTimeout   time.Duration // how long a new stream has to say Hello (5s)
 	MaxFuture      time.Duration // reject fixes dated further ahead (30s; clock skew)
@@ -159,7 +161,7 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 		case msg := <-msgs:
 			s.handle(ctx, log, appID, riderID, limiter, msg)
 		case <-inbox.Kicked:
-			return status.Error(codes.PermissionDenied, "agent deactivated by its app")
+			return status.Error(codes.PermissionDenied, "agent blocked by its platform")
 		case out := <-inbox.Messages:
 			// Only this loop sends on the stream: gRPC streams are not safe
 			// for concurrent Send.
@@ -197,7 +199,7 @@ func (s *Server) awaitHello(stream riderv1.RiderService_ConnectServer) (appID, r
 		case hello.GetAgentToken() != "":
 			return s.authenticate(stream.Context(), hello.GetAgentToken())
 		case hello.GetRiderId() != "" && s.opts.AllowAnonymous:
-			return "app_sandbox", hello.GetRiderId(), nil
+			return "app_sandbox", agents.RiderID("app_sandbox", hello.GetRiderId()), nil
 		default:
 			return "", "", status.Error(codes.Unauthenticated, "Hello needs an agent_token")
 		}
@@ -216,16 +218,20 @@ func (s *Server) authenticate(ctx context.Context, token string) (appID, riderID
 	if err != nil {
 		return "", "", status.Error(codes.Unauthenticated, "invalid agent token")
 	}
+	rider := claims.RiderID()
 	if s.opts.Agents != nil {
-		inactive, err := s.opts.Agents.IsInactive(ctx, claims.AgentID)
+		blocked, err := s.opts.Agents.IsInactive(ctx, rider)
 		if err != nil {
 			return "", "", status.Error(codes.Unavailable, "could not check agent; retry")
 		}
-		if inactive {
-			return "", "", status.Error(codes.PermissionDenied, "agent deactivated by its app")
+		if blocked {
+			return "", "", status.Error(codes.PermissionDenied, "agent blocked by its platform")
+		}
+		if err := s.opts.Agents.Remember(ctx, claims); err != nil {
+			s.log.Warn("could not store agent display details", "error", err)
 		}
 	}
-	return claims.AppID, claims.AgentID, nil
+	return claims.AppID, rider, nil
 }
 
 func (s *Server) handle(ctx context.Context, log *slog.Logger, appID, riderID string, limiter *rate.Limiter, msg *riderv1.ConnectRequest) {

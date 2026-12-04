@@ -55,25 +55,25 @@ riders).
 See [docs/decisions/0001-architecture.md](docs/decisions/0001-architecture.md).
 Every major design choice has a short note in [docs/decisions/](docs/decisions/).
 
-### Platform: each app's own agents
+### Platform: an engine, not a system of record
 
-- Platforms register their riders as **agents** (`POST /v1/agents`, or bulk
-  upsert by their own ID) and get a signed, expiring **login token** per
-  agent (HMAC-SHA256). The gateway takes app and rider identity from the
-  token, never from the client.
-- **Isolation by construction:** live positions are indexed per app
-  (`geo:<app>:<region>`), so dispatch only ever looks at the job's own
-  app's riders. Tested with another app's rider 30 m from the pickup.
-- **Instant deactivation:** a Valkey deny-list plus a pub/sub kick closes the
-  agent's stream within a second.
-- The simulator provisions its riders through the same public API and logs in
-  with their tokens; any app can run a simulated fleet from the Partner
-  Console → Agents.
-- Details: [0009](docs/decisions/0009-agents-and-tenant-isolation.md).
-- **Sites:** an app's fixed pickup points (restaurants, dark stores). A job's
-  pickup is either `siteId` or coordinates — exactly one; another app's site
-  is "not yours" (422). Simulated orders come from the app's sites when it has
-  any. Partner Console → Sites places them on the map.
+- **Stores no master data.** Platforms keep their restaurants, customers and
+  drivers. A job carries its pickup and drop (`{lat, lng, name, ref}`); a
+  driver's ID, name and vehicle travel inside a signed, expiring login token
+  (HMAC-SHA256) the platform requests per shift. Finished jobs are purged
+  after 7 days. ([0010](docs/decisions/0010-engine-stores-no-master-data.md))
+- **Isolation by construction:** drivers are `<app>/<driverId>` inside the
+  engine and live positions are indexed per app (`geo:<app>:<region>`), so
+  dispatch only ever looks at the job's own app's drivers. Tested with another
+  app's driver 30 m from the pickup. ([0009](docs/decisions/0009-agents-and-tenant-isolation.md))
+- **Instant blocking** without a directory: an expiring Valkey deny-list entry
+  plus a pub/sub kick closes the driver's stream within a second.
+- **Live tracking is the engine's:** a per-job tracking token and an embeddable
+  `<dispatch-tracking>` widget (hosted page: map, driver, road ETA). The
+  platform's site has no map code.
+- **ForkFleet demo** ([examples/forkfleet](examples/forkfleet/)): a fictional
+  food-delivery site and its tiny Node backend, integrated with a few API calls
+  — order food, watch a simulated driver get assigned and deliver.
 
 ### Phase 3: several dispatch instances
 

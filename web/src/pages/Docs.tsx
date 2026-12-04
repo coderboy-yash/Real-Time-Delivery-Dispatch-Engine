@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { ApiReference } from "../docs/ApiReference";
 import { RiderStreamDocs } from "../docs/RiderStream";
 import { AgentsDocs, RiderAppDocs } from "../docs/Agents";
-import { SitesDocs } from "../docs/Sites";
 import { Code } from "../ui/Code";
 import { Badge } from "../ui/Panel";
 
@@ -10,9 +9,8 @@ const SECTIONS = [
   { id: "quickstart", title: "Quickstart" },
   { id: "concepts", title: "Concepts" },
   { id: "authentication", title: "Authentication" },
-  { id: "agents", title: "Managing agents" },
+  { id: "agents", title: "Drivers (agents)" },
   { id: "rider-app", title: "Connecting your rider app" },
-  { id: "sites", title: "Sites (pickup points)" },
   { id: "errors", title: "Errors & limits" },
   { id: "jobs-api", title: "API reference" },
   { id: "rider-stream", title: "Rider Stream API" },
@@ -44,7 +42,7 @@ export function Docs(props: { section: string }) {
           {section === "authentication" && <Authentication />}
           {section === "agents" && (
             <>
-              <H1>Managing agents</H1>
+              <H1>Drivers</H1>
               <AgentsDocs />
             </>
           )}
@@ -52,12 +50,6 @@ export function Docs(props: { section: string }) {
             <>
               <H1>Connecting your rider app</H1>
               <RiderAppDocs />
-            </>
-          )}
-          {section === "sites" && (
-            <>
-              <H1>Sites</H1>
-              <SitesDocs />
             </>
           )}
           {section === "errors" && <Errors />}
@@ -99,9 +91,10 @@ function Quickstart() {
     <>
       <H1>Integrate Dispatch Engine in 10 minutes</H1>
       <P>
-        Dispatch Engine is rider dispatch as an API. Your backend tells it what needs to go where; it finds the fastest
-        available rider by real road time, offers the job, and tracks the trip to delivery. You don't run delivery,
-        routing or map infrastructure yourself.
+        Dispatch Engine is rider dispatch as an API. Your backend says what needs to go where; the engine finds the
+        fastest available driver by real road time, offers the job, and tracks it to delivery — and shows your
+        customer a live map. You keep your restaurants, drivers and customers in your own systems: the engine{" "}
+        <b className="text-neutral-200">stores no master data</b>, only the deliveries in progress.
       </P>
 
       <H2>1. Register your app</H2>
@@ -114,60 +107,44 @@ function Quickstart() {
       </P>
       <ul className="mb-3 ml-5 list-disc space-y-1 text-[13px] text-neutral-400">
         <li>
-          <C>sk_test_…</C> <b className="text-neutral-200">secret key</b> — on your servers only. Creates jobs and
-          manages your integration.
+          <C>sk_test_…</C> <b className="text-neutral-200">secret key</b> — on your servers only.
         </li>
         <li>
-          <C>pk_test_…</C> <b className="text-neutral-200">publishable key</b> — safe in a browser, for live tracking.
+          <C>pk_test_…</C> <b className="text-neutral-200">publishable key</b> — safe in a browser.
         </li>
       </ul>
-      <P>Or from the command line:</P>
       <Code label="curl">{`curl -X POST http://localhost:8080/v1/apps -d '{"name": "ForkFleet"}'`}</Code>
 
-      <H2>2. Add your riders</H2>
+      <H2>2. Log your drivers in</H2>
       <P>
-        Your riders are <b className="text-neutral-200">agents</b> of your app — jobs are offered only to them. Add
-        them one by one or import your list; each gets a login token for your rider app.
+        When one of your drivers starts a shift, your backend asks for a login token for <b className="text-neutral-200">your</b>{" "}
+        driver ID, with how to show them to customers. The details travel inside the signed token; nothing is stored.
       </P>
-      <Code label="curl">{`curl -X POST http://localhost:8080/v1/agents/bulk \\
+      <Code label="curl">{`curl -X POST http://localhost:8080/v1/agents/rider-17/token \\
   -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
-  -d '{"agents": [{"externalId": "rider-17", "name": "Ravi Kumar", "vehicle": "scooter"}]}'`}</Code>
+  -d '{"name": "Ravi Kumar", "vehicle": "scooter"}'
+# -> { "agentId": "rider-17", "token": "at_…", "expiresAt": "…" }`}</Code>
       <P>
-        Your rider app connects with that token (see{" "}
+        Your rider app connects to the Rider Stream with that token (see{" "}
         <a href="#/docs/rider-app" className="text-red-300 underline underline-offset-2">
           Connecting your rider app
         </a>
-        ). No rider app yet? In the Partner Console → Agents, <b className="text-neutral-200">Simulate your fleet</b>{" "}
-        drives simulated riders on real roads as your agents.
+        ). No rider app yet? Partner Console → Agents → <b className="text-neutral-200">Simulate your fleet</b>.
       </P>
 
-      <H2>3. Add your restaurants or stores (optional)</H2>
+      <H2>3. Create a job for each order</H2>
       <P>
-        If orders are picked up from fixed places, register each once as a{" "}
-        <a href="#/docs/sites" className="text-red-300 underline underline-offset-2">
-          site
-        </a>{" "}
-        and send its <C>siteId</C> instead of coordinates:
-      </P>
-      <Code label="curl">{`curl -X POST http://localhost:8080/v1/sites \\
-  -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
-  -d '{"name": "Italian Darbaar", "location": {"lat": 12.9719, "lng": 77.6412}}'
-# then: POST /v1/jobs  {"siteId": "site_…", "drop": {...}}`}</Code>
-
-      <H2>4. Create a job for an order</H2>
-      <P>
-        When a customer places an order, your backend creates a job: <b className="text-neutral-200">pickup</b> (the
-        restaurant or store) to <b className="text-neutral-200">drop</b> (the customer). Send your order ID as the{" "}
-        <C>Idempotency-Key</C>: if the request is retried after a timeout, you get the same job back instead of a
-        second rider being sent.
+        Pickup (your restaurant or store) and drop (your customer), with your own names and IDs if you like — names
+        are shown to the customer, refs come back to you. Send your order ID as the <C>Idempotency-Key</C>: a retried
+        request returns the same job instead of sending a second driver.
       </P>
       <Code label="curl">{`curl -X POST http://localhost:8080/v1/jobs \\
   -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
   -H "Idempotency-Key: order-1042" \\
-  -d '{"pickup": {"lat": 12.9716, "lng": 77.6412},
-       "drop":   {"lat": 12.9352, "lng": 77.6245}}'`}</Code>
+  -d '{"pickup": {"lat": 12.9719, "lng": 77.6412, "name": "Italian Darbaar", "ref": "rest-1"},
+       "drop":   {"lat": 12.9352, "lng": 77.6245, "name": "Home"}}'`}</Code>
       <div className="mt-3" />
-      <Code label="Node.js (18+)">{`const res = await fetch("http://localhost:8080/v1/jobs", {
+      <Code label="Node.js (18+)">{`const job = await fetch("http://localhost:8080/v1/jobs", {
   method: "POST",
   headers: {
     "Authorization": \`Bearer \${process.env.DISPATCH_SECRET_KEY}\`,
@@ -175,62 +152,56 @@ function Quickstart() {
     "Content-Type": "application/json",
   },
   body: JSON.stringify({
-    pickup: { lat: restaurant.lat, lng: restaurant.lng },
-    drop:   { lat: order.address.lat, lng: order.address.lng },
+    pickup: { ...restaurant.location, name: restaurant.name, ref: restaurant.id },
+    drop:   { ...order.address.location, name: order.address.label },
   }),
-});
-const job = await res.json(); // { id, status: "SEARCHING", route: {...}, ... }`}</Code>
+}).then((r) => r.json()); // { id, status: "SEARCHING", route: {...}, ... }`}</Code>
+
+      <H2>4. Show your customer the live delivery</H2>
+      <P>Ask for a tracking link for the job, and put the widget on your order page. The map, driver and ETA are ours:</P>
+      <Code label="your backend">{`curl -X POST http://localhost:8080/v1/jobs/$JOB_ID/tracking -H "Authorization: Bearer $DISPATCH_SECRET_KEY"
+# -> { "token": "tt_…", "url": "http://localhost:5173/track.html#tt_…" }`}</Code>
       <div className="mt-3" />
-      <Code label="Python">{`import os, requests
+      <Code label="your order page">{`<script src="http://localhost:5173/embed/dispatch-tracking.js" defer></script>
+<dispatch-tracking token="tt_…" accent="0f766e"></dispatch-tracking>`}</Code>
 
-job = requests.post(
-    "http://localhost:8080/v1/jobs",
-    headers={"Authorization": f"Bearer {os.environ['DISPATCH_SECRET_KEY']}",
-             "Idempotency-Key": order_id},
-    json={"pickup": {"lat": 12.9716, "lng": 77.6412},
-          "drop":   {"lat": 12.9352, "lng": 77.6245}},
-    timeout=5,
-).json()`}</Code>
-      <P>
-        The response comes back immediately with <C>status: "SEARCHING"</C>, the road route and its distance and
-        duration. Dispatching happens in the background.
-      </P>
-
-      <H2>5. Follow the job</H2>
-      <P>Read it any time — it includes the assigned rider, the pickup ETA and a full timeline:</P>
+      <H2>5. Follow the job from your backend</H2>
       <Code label="curl">{`curl http://localhost:8080/v1/jobs/$JOB_ID -H "Authorization: Bearer $DISPATCH_SECRET_KEY"`}</Code>
       <Code label="response (shortened)">{`{
   "id": "01a2…",
   "status": "ASSIGNED",
-  "riderId": "agt_k2m9x0q7c1v3bz",
+  "riderId": "rider-17",          // your driver ID
   "pickupEtaS": 102,
+  "pickup": { "lat": 12.9719, "lng": 77.6412, "name": "Italian Darbaar", "ref": "rest-1" },
   "history": [
     { "status": "SEARCHING", "detail": "job created, looking for a rider" },
-    { "status": "OFFERED",   "detail": "offered to agt_k2m9x0q7c1v3bz · 1.7 min to pickup" },
-    { "status": "ASSIGNED",  "detail": "agt_k2m9x0q7c1v3bz accepted · 1.7 min to pickup" }
+    { "status": "ASSIGNED",  "detail": "… accepted · 1.7 min to pickup" }
   ]
 }`}</Code>
       <P>
-        Cancel before pickup with <C>POST /v1/jobs/&#123;id&#125;/cancel</C> — any rider offered or assigned the job is
-        released and notified.
+        Cancel before pickup with <C>POST /v1/jobs/&#123;id&#125;/cancel</C>. Finished jobs are deleted after 7 days —
+        keep your own order history.
       </P>
 
       <H2>What's next</H2>
       <ul className="ml-5 list-disc space-y-1 text-[13px] text-neutral-400">
         <li>
-          <a href="#/docs/concepts" className="text-red-300">Concepts</a> — the job lifecycle and how riders are chosen.
+          <a href="#/docs/concepts" className="text-red-300">Concepts</a> — what the engine stores, job lifecycle, how drivers are chosen.
         </li>
         <li>
-          <a href="#/docs/agents" className="text-red-300">Managing agents</a> — statuses, bulk import, deactivation.
+          <a href="#/docs/agents" className="text-red-300">Drivers</a> — tokens, live status, blocking.
         </li>
         <li>
-          <a href="#/docs/jobs-api" className="text-red-300">API reference</a> — every endpoint, generated from the
-          OpenAPI spec.
-        </li>
-        <li>
-          <a href="#/docs/rider-stream" className="text-red-300">Rider Stream API</a> — connecting your riders' app.
+          <a href="#/docs/jobs-api" className="text-red-300">API reference</a> — every endpoint, from the OpenAPI spec.
         </li>
       </ul>
+      <P>
+        See it all working together:{" "}
+        <a href="http://localhost:5175" className="text-red-300 underline underline-offset-2">
+          ForkFleet
+        </a>
+        , a demo food-delivery site built on these calls.
+      </P>
     </>
   );
 }
@@ -241,52 +212,60 @@ function Concepts() {
   return (
     <>
       <H1>Concepts</H1>
+      <H2>What Dispatch Engine stores — and doesn't</H2>
+      <P>
+        The engine is only an engine. Your restaurants, stores, menus, customers and drivers live in your systems; you
+        send what a delivery needs with each request.
+      </P>
+      <table className="mb-3 w-full text-left text-[12px]">
+        <tbody className="text-neutral-300">
+          {[
+            ["Restaurant / store", "Not stored", "Sent as the job's pickup: coordinates, name, your ref"],
+            ["Customer", "Not stored", "Sent as the job's drop: coordinates, optional label"],
+            ["Driver", "Not stored", "Your driver ID, name and vehicle travel inside their signed token; while online the engine holds their live position (expires)"],
+            ["Job", "While active + 7 days", "Needed to dispatch safely: retries, failover, no double assignment. Then deleted"],
+            ["Your app and keys", "Stored", "Keys as hashes only"],
+          ].map(([what, kept, how]) => (
+            <tr key={what} className="border-b border-white/4 align-top">
+              <td className="w-40 py-1.5 font-medium text-neutral-200">{what}</td>
+              <td className="w-40 py-1.5 text-red-300">{kept}</td>
+              <td className="py-1.5 text-neutral-400">{how}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
       <H2>Apps</H2>
       <P>
-        Each platform that integrates is an <b className="text-neutral-200">app</b>. Everything belongs to exactly one
-        app — its jobs, agents and sites. Apps never see each other's data: another app's job, agent or site ID returns{" "}
-        <C>404</C>.
-      </P>
-
-      <H2>Agents</H2>
-      <P>
-        An <b className="text-neutral-200">agent</b> is one of your riders. A job is offered only to agents of the app
-        that created it, so platforms share the engine but never each other's fleets. Agents log in from your rider
-        app with a signed token you issue through the API.
+        Each platform that integrates is an <b className="text-neutral-200">app</b>. Its jobs and drivers are isolated:
+        a job is offered only to the same app's drivers, and another app's job ID returns <C>404</C>. Driver IDs are
+        yours — two platforms may both have a driver "17"; they are different drivers.
       </P>
 
       <H2>Jobs</H2>
       <P>
         A job moves something from a <b className="text-neutral-200">pickup</b> to a <b className="text-neutral-200">drop</b>.
-        For food and grocery the pickup is a restaurant or store; for parcels it can be any address.
       </P>
       <Code label="job lifecycle">{`SEARCHING ─► OFFERED ─► ASSIGNED ─► AT_PICKUP ─► PICKED_UP ─► DELIVERED
     ▲           │
-    └───────────┘  rider declined, or didn't answer within 15 s
+    └───────────┘  driver declined, or didn't answer within 15 s
 SEARCHING, OFFERED, ASSIGNED, AT_PICKUP ─► CANCELLED   (by you)
-SEARCHING ─► UNASSIGNED                                (no rider found within 5 min)`}</Code>
+SEARCHING ─► UNASSIGNED                                (no driver found within 5 min)`}</Code>
 
-      <H2>Sites</H2>
-      <P>
-        A <b className="text-neutral-200">site</b> is one of your fixed pickup points — a restaurant, dark store or
-        warehouse. A job's pickup is either a site (food, grocery) or any coordinates (parcels).
-      </P>
-
-      <H2>How a rider is chosen</H2>
+      <H2>How a driver is chosen</H2>
       <ol className="mb-3 ml-5 list-decimal space-y-1 text-[13px] text-neutral-400">
-        <li>Available riders near the pickup are found (3 km, widening to 5 and 8 km if needed).</li>
+        <li>Your available drivers near the pickup are found (3 km, widening to 5 and 8 km if needed).</li>
         <li>Their <b className="text-neutral-200">real road travel time</b> to the pickup is computed — not straight-line distance.</li>
         <li>
           Jobs arriving within the same ~2 seconds are assigned <b className="text-neutral-200">together</b>, minimising
-          total pickup time (Hungarian algorithm). At peak hour this cuts average pickup time by ~11% in busy areas
-          compared with "each job takes the nearest rider".
+          total pickup time (Hungarian algorithm) — about 11% faster pickups in busy areas than "nearest driver first".
         </li>
-        <li>The chosen rider gets an offer with 15 seconds to accept; a decline or timeout moves to the next rider.</li>
+        <li>The chosen driver gets an offer with 15 seconds to accept; a decline or timeout moves to the next driver.</li>
       </ol>
 
       <H2>Guarantees</H2>
       <ul className="ml-5 list-disc space-y-1 text-[13px] text-neutral-400">
-        <li>A rider never has two active jobs — enforced by the database, not just by code.</li>
+        <li>A driver never has two active jobs — enforced by the database, not just by code.</li>
         <li>A created job is never lost, even if a dispatch server crashes; another takes over within ~10 s.</li>
         <li>Retries with the same <C>Idempotency-Key</C> never create a second job.</li>
       </ul>

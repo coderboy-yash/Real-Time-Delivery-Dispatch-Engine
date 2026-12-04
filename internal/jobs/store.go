@@ -45,10 +45,13 @@ type Fence struct {
 type Job struct {
 	ID             string
 	AppID          string
-	SiteID         string // set when the pickup is one of the app's sites
 	Source         string
 	Status         Status
 	Pickup, Drop   geo.LatLng
+	PickupName     string // the platform's details, carried with the job (the engine keeps no directory)
+	PickupRef      string
+	DropName       string
+	DropRef        string
 	RegionID       string
 	Partition      int32
 	RoutePolyline  string
@@ -93,7 +96,7 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 // Pool exposes the pool (for the outbox publisher).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
-const jobColumns = `id, app_id, coalesce(site_id, ''), source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
+const jobColumns = `id, app_id, pickup_name, pickup_ref, drop_name, drop_ref, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
 	coalesce(route_polyline, ''), coalesce(route_distance_m, 0), coalesce(route_duration_s, 0),
 	coalesce(rider_id, ''), coalesce(offer_id::text, ''), attempts, coalesce(pickup_eta_s, 0),
 	created_at, assigned_at, picked_up_at, finished_at, updated_at`
@@ -101,7 +104,7 @@ const jobColumns = `id, app_id, coalesce(site_id, ''), source, status, pickup_la
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var status string
-	err := row.Scan(&j.ID, &j.AppID, &j.SiteID, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
+	err := row.Scan(&j.ID, &j.AppID, &j.PickupName, &j.PickupRef, &j.DropName, &j.DropRef, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
 		&j.RegionID, &j.Partition, &j.RoutePolyline, &j.RouteDistanceM, &j.RouteDurationS, &j.RiderID, &j.OfferID,
 		&j.Attempts, &j.PickupETAS, &j.CreatedAt, &j.AssignedAt, &j.PickedUpAt, &j.FinishedAt, &j.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -114,7 +117,10 @@ func scanJob(row pgx.Row) (Job, error) {
 // NewJob is the input to CreateJob.
 type NewJob struct {
 	AppID          string // the app creating the job
-	SiteID         string // optional: the pickup site (its coordinates are Pickup)
+	PickupName     string // optional details from the platform: names are shown to the
+	PickupRef      string // customer when tracking; refs are the platform's own IDs
+	DropName       string
+	DropRef        string
 	IdempotencyKey string // optional; a retry with the same key (same app) returns the original job
 	Source         string
 	Pickup, Drop   geo.LatLng
@@ -133,12 +139,14 @@ func (s *Store) CreateJob(ctx context.Context, in NewJob) (job Job, created bool
 		id := uuid.Must(uuid.NewV7()).String()
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO jobs (id, app_id, idempotency_key, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng,
-			                  region_id, partition, route_polyline, route_distance_m, route_duration_s, site_id)
+			                  region_id, partition, route_polyline, route_distance_m, route_duration_s,
+			                  pickup_name, pickup_ref, drop_name, drop_ref)
 			VALUES ($1, $2, nullif($3, ''), $4, 'SEARCHING', $5, $6, $7, $8, $9, $10, nullif($11, ''), nullif($12, 0), nullif($13, 0),
-			        nullif($14, ''))
+			        $14, $15, $16, $17)
 			ON CONFLICT (app_id, idempotency_key) DO NOTHING`,
 			id, in.AppID, in.IdempotencyKey, in.Source, in.Pickup.Lat, in.Pickup.Lng, in.Drop.Lat, in.Drop.Lng,
-			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS, in.SiteID)
+			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS,
+			in.PickupName, in.PickupRef, in.DropName, in.DropRef)
 		if err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}
@@ -613,4 +621,32 @@ func minutes(seconds int) string {
 		return "ETA unknown"
 	}
 	return fmt.Sprintf("%.1f min", float64(seconds)/60)
+}
+
+// Purge deletes finished jobs (delivered, cancelled, unassigned) that ended
+// before cutoff — with their offers and timeline — plus published outbox
+// rows and dedup records older than cutoff. The engine is not a system of
+// record: the platform keeps its own order history. Deletes in batches so
+// a large backlog never holds long locks. Returns jobs deleted.
+func (s *Store) Purge(ctx context.Context, cutoff time.Time, batch int) (int64, error) {
+	var total int64
+	for {
+		tag, err := s.pool.Exec(ctx, `DELETE FROM jobs WHERE id IN (
+			SELECT id FROM jobs WHERE finished_at < $1
+			  AND status IN ('DELIVERED', 'CANCELLED', 'UNASSIGNED') LIMIT $2)`, cutoff, batch)
+		if err != nil {
+			return total, fmt.Errorf("purge jobs: %w", err)
+		}
+		total += tag.RowsAffected()
+		if tag.RowsAffected() < int64(batch) {
+			break
+		}
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM outbox WHERE published_at < $1`, cutoff); err != nil {
+		return total, fmt.Errorf("purge outbox: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM processed_events WHERE processed_at < $1`, cutoff); err != nil {
+		return total, fmt.Errorf("purge processed events: %w", err)
+	}
+	return total, nil
 }

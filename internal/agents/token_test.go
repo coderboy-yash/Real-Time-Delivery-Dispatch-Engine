@@ -13,24 +13,24 @@ var (
 )
 
 func TestSignAndVerify(t *testing.T) {
-	tok := Sign(secret, "app_1", "agt_1", time.Hour, now)
+	tok := Sign(secret, Claims{AppID: "app_1", AgentID: "agt_1", Name: "Ravi", Vehicle: "bike"}, time.Hour, now)
 	c, err := Verify(secret, tok, now.Add(30*time.Minute))
-	if err != nil || c.AppID != "app_1" || c.AgentID != "agt_1" {
+	if err != nil || c.AppID != "app_1" || c.AgentID != "agt_1" || c.Name != "Ravi" || c.RiderID() != "app_1/agt_1" {
 		t.Fatalf("verify: %+v %v", c, err)
 	}
 }
 
 func TestRejectsBadTokens(t *testing.T) {
-	tok := Sign(secret, "app_1", "agt_1", time.Hour, now)
+	tok := Sign(secret, Claims{AppID: "app_1", AgentID: "agt_1", Name: "Ravi", Vehicle: "bike"}, time.Hour, now)
 	payload, sig, _ := strings.Cut(strings.TrimPrefix(tok, "at_"), ".")
 
 	// Re-sign the same claims for another app: the signature won't match.
-	forged := Sign(secret, "app_2", "agt_1", time.Hour, now)
+	forged := Sign(secret, Claims{AppID: "app_2", AgentID: "agt_1"}, time.Hour, now)
 	forgedPayload, _, _ := strings.Cut(strings.TrimPrefix(forged, "at_"), ".")
 
 	cases := map[string]string{
 		"expired":                 tok,
-		"wrong secret":            Sign([]byte("other"), "app_1", "agt_1", time.Hour, now),
+		"wrong secret":            Sign([]byte("other"), Claims{AppID: "app_1", AgentID: "agt_1"}, time.Hour, now),
 		"claims swapped, old sig": "at_" + forgedPayload + "." + sig,
 		"signature cut":           "at_" + payload + "." + sig[:10],
 		"no prefix":               strings.TrimPrefix(tok, "at_"),

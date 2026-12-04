@@ -54,24 +54,21 @@ export async function api<T>(key: string | null, method: string, path: string, b
 }
 
 // ---- Agents (/v1/agents) ------------------------------------------------------
+// Dispatch Engine keeps no driver list: details come from the platform in
+// each driver's token, and drivers are known while online.
 
 export type Vehicle = "bicycle" | "bike" | "scooter" | "car";
 export const VEHICLES: Vehicle[] = ["bike", "scooter", "bicycle", "car"];
 
-export type AgentStatus = "offline" | "available" | "offered" | "on_job" | "deactivated";
+export type AgentStatus = "offline" | "available" | "offered" | "on_job" | "blocked";
 
 export type Agent = {
-  id: string;
-  externalId?: string;
-  name: string;
-  phone?: string;
-  vehicle: Vehicle;
-  active: boolean;
+  id: string; // the platform's own driver ID
   status: AgentStatus;
+  name?: string;
+  vehicle?: Vehicle;
   position?: { lat: number; lng: number };
-  token?: string; // only right after it is issued
-  createdAt: string;
-  deactivatedAt?: string;
+  blockedUntil?: string;
 };
 
 export type AgentList = { agents: Agent[]; counts: Partial<Record<AgentStatus, number>> };
@@ -87,18 +84,4 @@ export type AppFleet = {
   jobsCreated: number;
   agents: number;
   error?: string;
-};
-
-// ---- Sites (/v1/sites) --------------------------------------------------------
-
-export type Site = {
-  id: string;
-  externalId?: string;
-  name: string;
-  address?: string;
-  location: { lat: number; lng: number };
-  regionId: string;
-  active: boolean;
-  stats?: { jobsToday: number; openJobs: number };
-  createdAt: string;
 };

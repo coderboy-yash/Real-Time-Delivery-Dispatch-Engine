@@ -1,0 +1,111 @@
+[
+  {
+    "id": "italian-darbaar", "name": "Italian Darbaar", "cuisine": "Italian · Pizza · Pasta", "area": "Indiranagar",
+    "address": "12th Main, HAL 2nd Stage, Indiranagar", "location": { "lat": 12.9719, "lng": 77.6412 },
+    "rating": 4.5, "priceForTwo": 700, "prepMin": 15, "art": { "emoji": "🍕", "from": "#fde68a", "to": "#f97316" },
+    "menu": [
+      { "section": "Wood-fired pizza", "items": [
+        { "id": "margherita", "name": "Margherita", "price": 299, "veg": true, "desc": "San Marzano tomato, fior di latte, basil" },
+        { "id": "paneer-tikka-pizza", "name": "Paneer Tikka Pizza", "price": 379, "veg": true, "desc": "Tandoori paneer, peppers, mint drizzle", "bestseller": true },
+        { "id": "chicken-pepperoni", "name": "Chicken Pepperoni", "price": 429, "veg": false, "desc": "Smoked chicken pepperoni, oregano" } ] },
+      { "section": "Pasta", "items": [
+        { "id": "arrabbiata", "name": "Penne Arrabbiata", "price": 279, "veg": true, "desc": "Spicy tomato, garlic, chilli flakes" },
+        { "id": "alfredo", "name": "Chicken Alfredo", "price": 349, "veg": false, "desc": "Cream, parmesan, grilled chicken" } ] },
+      { "section": "Dessert", "items": [
+        { "id": "tiramisu", "name": "Tiramisu Jar", "price": 199, "veg": true, "desc": "Coffee-soaked sponge, mascarpone" } ] }
+    ]
+  },
+  {
+    "id": "dosa-junction", "name": "Dosa Junction", "cuisine": "South Indian · Breakfast", "area": "Koramangala",
+    "address": "80 Feet Road, Koramangala 4th Block", "location": { "lat": 12.9352, "lng": 77.6245 },
+    "rating": 4.6, "priceForTwo": 300, "prepMin": 10, "art": { "emoji": "🥞", "from": "#fef3c7", "to": "#d97706" },
+    "menu": [
+      { "section": "Dosas", "items": [
+        { "id": "masala-dosa", "name": "Masala Dosa", "price": 119, "veg": true, "desc": "Crisp dosa, potato palya, chutneys", "bestseller": true },
+        { "id": "ghee-roast", "name": "Ghee Roast Dosa", "price": 139, "veg": true, "desc": "Paper-thin, roasted in ghee" },
+        { "id": "mysore-masala", "name": "Mysore Masala Dosa", "price": 129, "veg": true, "desc": "Red chutney, potato palya" } ] },
+      { "section": "Idli & more", "items": [
+        { "id": "idli-vada", "name": "Idli Vada", "price": 89, "veg": true, "desc": "2 idlis, 1 vada, sambar" },
+        { "id": "filter-coffee", "name": "Filter Coffee", "price": 49, "veg": true, "desc": "Chicory blend, by the tumbler" } ] }
+    ]
+  },
+  {
+    "id": "biryani-bay", "name": "Biryani Bay", "cuisine": "Biryani · Hyderabadi", "area": "Jayanagar",
+    "address": "11th Main, Jayanagar 4th Block", "location": { "lat": 12.9250, "lng": 77.5830 },
+    "rating": 4.3, "priceForTwo": 600, "prepMin": 18, "art": { "emoji": "🍛", "from": "#fed7aa", "to": "#b45309" },
+    "menu": [
+      { "section": "Biryani", "items": [
+        { "id": "chicken-dum", "name": "Chicken Dum Biryani", "price": 299, "veg": false, "desc": "Slow-cooked, sealed with dough", "bestseller": true },
+        { "id": "mutton-biryani", "name": "Mutton Biryani", "price": 389, "veg": false, "desc": "Tender mutton, saffron rice" },
+        { "id": "veg-biryani", "name": "Veg Dum Biryani", "price": 229, "veg": true, "desc": "Seasonal vegetables, fried onions" } ] },
+      { "section": "Sides", "items": [
+        { "id": "mirchi-salan", "name": "Mirchi Ka Salan", "price": 99, "veg": true, "desc": "Peanut-sesame chilli curry" },
+        { "id": "double-ka-meetha", "name": "Double Ka Meetha", "price": 119, "veg": true, "desc": "Bread pudding, saffron, nuts" } ] }
+    ]
+  },
+  {
+    "id": "tandoor-tales", "name": "Tandoor Tales", "cuisine": "North Indian · Kebabs", "area": "Malleshwaram",
+    "address": "Sampige Road, Malleshwaram", "location": { "lat": 13.0035, "lng": 77.5700 },
+    "rating": 4.4, "priceForTwo": 650, "prepMin": 16, "art": { "emoji": "🍢", "from": "#fecaca", "to": "#b91c1c" },
+    "menu": [
+      { "section": "From the tandoor", "items": [
+        { "id": "paneer-tikka", "name": "Paneer Tikka", "price": 259, "veg": true, "desc": "Charred cottage cheese, peppers" },
+        { "id": "tandoori-chicken", "name": "Tandoori Chicken (Half)", "price": 329, "veg": false, "desc": "Yoghurt-marinated, smoky", "bestseller": true } ] },
+      { "section": "Curries & breads", "items": [
+        { "id": "dal-makhani", "name": "Dal Makhani", "price": 229, "veg": true, "desc": "Black lentils, slow-cooked overnight" },
+        { "id": "butter-chicken", "name": "Butter Chicken", "price": 339, "veg": false, "desc": "Tomato-butter gravy" },
+        { "id": "butter-naan", "name": "Butter Naan", "price": 59, "veg": true, "desc": "From the tandoor" } ] }
+    ]
+  },
+  {
+    "id": "wok-and-roll", "name": "Wok & Roll", "cuisine": "Chinese · Asian", "area": "HSR Layout",
+    "address": "27th Main, HSR Layout Sector 1", "location": { "lat": 12.9116, "lng": 77.6474 },
+    "rating": 4.2, "priceForTwo": 500, "prepMin": 12, "art": { "emoji": "🥡", "from": "#fecdd3", "to": "#be123c" },
+    "menu": [
+      { "section": "Noodles & rice", "items": [
+        { "id": "hakka-noodles", "name": "Veg Hakka Noodles", "price": 199, "veg": true, "desc": "Wok-tossed, spring onion", "bestseller": true },
+        { "id": "chicken-fried-rice", "name": "Chicken Fried Rice", "price": 239, "veg": false, "desc": "Egg, chicken, soy" } ] },
+      { "section": "Starters", "items": [
+        { "id": "chilli-paneer", "name": "Chilli Paneer", "price": 229, "veg": true, "desc": "Dry, peppers and onion" },
+        { "id": "momos", "name": "Chicken Momos (8)", "price": 169, "veg": false, "desc": "Steamed, with red chutney" } ] }
+    ]
+  },
+  {
+    "id": "chaat-street", "name": "Chaat Street", "cuisine": "Street food · Snacks", "area": "Basavanagudi",
+    "address": "DVG Road, Basavanagudi", "location": { "lat": 12.9406, "lng": 77.5738 },
+    "rating": 4.5, "priceForTwo": 250, "prepMin": 8, "art": { "emoji": "🥙", "from": "#d9f99d", "to": "#4d7c0f" },
+    "menu": [
+      { "section": "Chaat", "items": [
+        { "id": "pani-puri", "name": "Pani Puri (8)", "price": 69, "veg": true, "desc": "Tangy mint water, sweet chutney", "bestseller": true },
+        { "id": "masala-puri", "name": "Masala Puri", "price": 79, "veg": true, "desc": "Bengaluru-style, with peas gravy" },
+        { "id": "dahi-papdi", "name": "Dahi Papdi Chaat", "price": 89, "veg": true, "desc": "Curd, chutneys, sev" } ] },
+      { "section": "Bites", "items": [
+        { "id": "vada-pav", "name": "Vada Pav", "price": 59, "veg": true, "desc": "Garlic chutney, fried chilli" } ] }
+    ]
+  },
+  {
+    "id": "bowl-theory", "name": "Bowl Theory", "cuisine": "Healthy · Salads · Bowls", "area": "Marathahalli",
+    "address": "Outer Ring Road, Marathahalli", "location": { "lat": 12.9591, "lng": 77.6974 },
+    "rating": 4.1, "priceForTwo": 550, "prepMin": 10, "art": { "emoji": "🥗", "from": "#bbf7d0", "to": "#047857" },
+    "menu": [
+      { "section": "Bowls", "items": [
+        { "id": "millet-bowl", "name": "Ragi Millet Bowl", "price": 269, "veg": true, "desc": "Ragi, roasted veg, tahini", "bestseller": true },
+        { "id": "chicken-quinoa", "name": "Chicken Quinoa Bowl", "price": 319, "veg": false, "desc": "Grilled chicken, quinoa, greens" } ] },
+      { "section": "Drinks", "items": [
+        { "id": "cold-press", "name": "Cold-pressed Juice", "price": 129, "veg": true, "desc": "Beetroot, carrot, ginger" } ] }
+    ]
+  },
+  {
+    "id": "filter-and-co", "name": "Filter & Co.", "cuisine": "Café · Desserts", "area": "MG Road",
+    "address": "Church Street, off MG Road", "location": { "lat": 12.9756, "lng": 77.6050 },
+    "rating": 4.6, "priceForTwo": 400, "prepMin": 7, "art": { "emoji": "☕", "from": "#e7e5e4", "to": "#57534e" },
+    "menu": [
+      { "section": "Coffee", "items": [
+        { "id": "cold-brew", "name": "Cold Brew", "price": 179, "veg": true, "desc": "18-hour steep, Chikmagalur beans", "bestseller": true },
+        { "id": "cappuccino", "name": "Cappuccino", "price": 159, "veg": true, "desc": "Double shot" } ] },
+      { "section": "Bakes", "items": [
+        { "id": "croissant", "name": "Butter Croissant", "price": 129, "veg": true, "desc": "Laminated in-house" },
+        { "id": "brownie", "name": "Sea-salt Brownie", "price": 149, "veg": true, "desc": "Dark chocolate, fudgy" } ] }
+    ]
+  }
+]

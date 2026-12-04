@@ -1,5 +1,8 @@
-// Package jobsapi is the public Jobs API: how a platform's backend asks
+// Package jobsapi is the public API: how a platform's backend asks
 // Dispatch Engine to move something from a pickup point to a drop point.
+//
+// The engine stores no master data: pickup and drop details come with each
+// job, and drivers' details inside their tokens (docs/decisions/0010).
 //
 // Every /v1 call except sign-up needs the app's SECRET key:
 //
@@ -14,17 +17,14 @@
 //	GET  /v1/jobs                    recent jobs
 //	GET  /v1/jobs/{id}               one job with its timeline
 //	POST /v1/jobs/{id}/cancel        cancel (before pickup)
-//	POST /v1/agents                  add an agent; returns its login token
-//	POST /v1/agents/bulk             create or update agents by externalId (≤ 500)
-//	GET  /v1/agents                  the app's agents with live status and position
-//	GET  /v1/agents/{id}             one agent
-//	POST /v1/agents/{id}/token       issue a new login token
-//	POST /v1/agents/{id}/deactivate  block at once (disconnects; no more offers)
-//	POST /v1/agents/{id}/activate    allow again
-//	POST /v1/sites                   add a fixed pickup point (restaurant, store)
-//	GET  /v1/sites                   the app's sites with recent job counts
-//	GET  /v1/sites/{id}              one site
-//	PATCH /v1/sites/{id}             rename, move, archive (active=false)
+//	POST /v1/agents/{id}/token       login token for one of YOUR drivers (name, vehicle inside)
+//	POST /v1/agents/tokens           tokens for up to 500 drivers
+//	GET  /v1/agents                  your drivers online now (+ blocked), live status and position
+//	GET  /v1/agents/{id}             one driver's live status
+//	POST /v1/agents/{id}/block       block at once (disconnects; no more offers)
+//	POST /v1/agents/{id}/unblock     allow again
+//	POST /v1/jobs/{id}/tracking      a tracking link for the customer (24 h)
+//	GET  /v1/tracking/{token}        PUBLIC: one delivery, as the customer sees it
 //	GET  /v1/openapi.yaml            this API as an OpenAPI 3.1 document
 package jobsapi
 
@@ -48,7 +48,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
-	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/sites"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/tracking"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -64,34 +64,48 @@ type Router interface {
 
 // API serves the Jobs API.
 type API struct {
-	store     *jobs.Store
-	apps      *apps.Store
-	limiter   *ratelimit.Limiter // nil: no rate limit
-	signup    bool               // allow POST /v1/apps without credentials (sandbox)
-	agents    *agents.Store
-	locations *location.Store  // live agent positions (optional)
-	riders    *dispatch.Riders // live agent states (optional)
-	sites     *sites.Store
-	router    Router
-	log       *slog.Logger
-	area      geo.BBox
+	store          *jobs.Store
+	apps           *apps.Store
+	limiter        *ratelimit.Limiter // nil: no rate limit
+	signup         bool               // allow POST /v1/apps without credentials (sandbox)
+	agents         *agents.Live       // nil: agent endpoints disabled
+	agentSecret    []byte             // signs drivers' login tokens
+	locations      *location.Store    // live agent positions
+	riders         *dispatch.Riders   // live agent states
+	trackingSecret []byte
+	trackingPage   string // hosted tracking page; the token goes after "#"
+	legs           legCache
+	router         Router
+	log            *slog.Logger
+	area           geo.BBox
 }
 
 // Options configures the API.
 type Options struct {
-	Apps        *apps.Store
-	Agents      *agents.Store
-	Locations   *location.Store  // optional: live agent positions
-	Riders      *dispatch.Riders // optional: live agent states
-	Sites       *sites.Store
-	Limiter     *ratelimit.Limiter // per-key rate limit; nil disables it
-	AllowSignup bool               // open sign-up (local sandbox only)
+	Apps           *apps.Store
+	Agents         *agents.Live       // live driver details and blocks (enables /v1/agents)
+	AgentSecret    []byte             // signs drivers' tokens (default: dev-only secret); the gateway checks them
+	Locations      *location.Store    // live agent positions (needed with Agents)
+	Riders         *dispatch.Riders   // live agent states (optional)
+	TrackingSecret []byte             // signs customer tracking links (default: dev-only secret)
+	TrackingPage   string             // hosted tracking page URL (default http://localhost:5173/track.html)
+	Limiter        *ratelimit.Limiter // per-key rate limit; nil disables it
+	AllowSignup    bool               // open sign-up (local sandbox only)
 }
 
 // New returns the API.
 func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API {
-	return &API{store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
-		agents: opts.Agents, locations: opts.Locations, riders: opts.Riders, sites: opts.Sites,
+	if opts.TrackingSecret == nil {
+		opts.TrackingSecret = []byte(tracking.DevSecret)
+	}
+	if opts.AgentSecret == nil {
+		opts.AgentSecret = []byte(agents.DevTokenSecret)
+	}
+	if opts.TrackingPage == "" {
+		opts.TrackingPage = "http://localhost:5173/track.html"
+	}
+	return &API{trackingSecret: opts.TrackingSecret, trackingPage: opts.TrackingPage, store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
+		agents: opts.Agents, agentSecret: opts.AgentSecret, locations: opts.Locations, riders: opts.Riders,
 		router: router, log: log, area: geo.Bengaluru}
 }
 
@@ -108,9 +122,7 @@ func (a *API) Handler() http.Handler {
 	if a.agents != nil {
 		a.agentRoutes(mux)
 	}
-	if a.sites != nil {
-		a.siteRoutes(mux)
-	}
+	a.trackingRoutes(mux)
 	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		_, _ = w.Write(OpenAPISpec)
@@ -125,12 +137,20 @@ type Point struct {
 	Lng float64 `json:"lng"`
 }
 
-// CreateRequest is the body of POST /v1/jobs. The pickup is either a site
-// of the app (siteId) or coordinates (pickup) — exactly one of them.
+// Stop is a pickup or drop point with the platform's details about it. The
+// engine keeps them only with the job: name is shown to the customer when
+// tracking; ref is the platform's own ID (restaurant, store, address).
+type Stop struct {
+	Lat  float64 `json:"lat"`
+	Lng  float64 `json:"lng"`
+	Name string  `json:"name,omitempty"`
+	Ref  string  `json:"ref,omitempty"`
+}
+
+// CreateRequest is the body of POST /v1/jobs.
 type CreateRequest struct {
-	SiteID string `json:"siteId,omitempty"`
-	Pickup *Point `json:"pickup,omitempty"`
-	Drop   Point  `json:"drop"`
+	Pickup Stop   `json:"pickup"`
+	Drop   Stop   `json:"drop"`
 	Source string `json:"source,omitempty"` // api (default) | console | simulator
 }
 
@@ -145,13 +165,12 @@ type Route struct {
 type JobView struct {
 	ID         string         `json:"id"`
 	Status     jobs.Status    `json:"status"`
-	SiteID     string         `json:"siteId,omitempty"`
 	Source     string         `json:"source"`
-	Pickup     Point          `json:"pickup"`
-	Drop       Point          `json:"drop"`
+	Pickup     Stop           `json:"pickup"`
+	Drop       Stop           `json:"drop"`
 	RegionID   string         `json:"regionId"`
 	Route      *Route         `json:"route,omitempty"`
-	RiderID    string         `json:"riderId,omitempty"`
+	RiderID    string         `json:"riderId,omitempty"` // your driver ID
 	Attempts   int            `json:"attempts"`
 	PickupETAS int            `json:"pickupEtaS,omitempty"`
 	CreatedAt  time.Time      `json:"createdAt"`
@@ -171,9 +190,10 @@ type HistoryEntry struct {
 // View converts a job to its API form.
 func View(j jobs.Job) JobView {
 	v := JobView{
-		ID: j.ID, Status: j.Status, SiteID: j.SiteID, Source: j.Source,
-		Pickup: Point{j.Pickup.Lat, j.Pickup.Lng}, Drop: Point{j.Drop.Lat, j.Drop.Lng},
-		RegionID: j.RegionID, RiderID: j.RiderID, Attempts: j.Attempts, PickupETAS: j.PickupETAS,
+		ID: j.ID, Status: j.Status, Source: j.Source,
+		Pickup:   Stop{Lat: j.Pickup.Lat, Lng: j.Pickup.Lng, Name: j.PickupName, Ref: j.PickupRef},
+		Drop:     Stop{Lat: j.Drop.Lat, Lng: j.Drop.Lng, Name: j.DropName, Ref: j.DropRef},
+		RegionID: j.RegionID, RiderID: agents.AgentIDOf(j.AppID, j.RiderID), Attempts: j.Attempts, PickupETAS: j.PickupETAS,
 		CreatedAt: j.CreatedAt, AssignedAt: j.AssignedAt, PickedUpAt: j.PickedUpAt, FinishedAt: j.FinishedAt,
 	}
 	if j.RoutePolyline != "" {
@@ -296,30 +316,10 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	var pickup geo.LatLng
-	switch {
-	case (req.SiteID == "") == (req.Pickup == nil):
-		writeError(w, http.StatusUnprocessableEntity, "send exactly one of siteId (one of your sites) or pickup (coordinates)")
+	pickup := geo.LatLng{Lat: req.Pickup.Lat, Lng: req.Pickup.Lng}
+	if len(req.Pickup.Name)+len(req.Pickup.Ref)+len(req.Drop.Name)+len(req.Drop.Ref) > 400 {
+		writeError(w, http.StatusUnprocessableEntity, "pickup/drop name and ref must be short (≤ 400 characters together)")
 		return
-	case req.Pickup != nil:
-		pickup = geo.LatLng{Lat: req.Pickup.Lat, Lng: req.Pickup.Lng}
-	case a.sites == nil:
-		writeError(w, http.StatusUnprocessableEntity, "sites are not enabled")
-		return
-	default:
-		site, err := a.sites.Get(r.Context(), callerOf(r).App.ID, req.SiteID)
-		switch {
-		case errors.Is(err, sites.ErrNotFound):
-			writeError(w, http.StatusUnprocessableEntity, "siteId is not one of your sites")
-			return
-		case err != nil:
-			writeError(w, http.StatusInternalServerError, "could not load site")
-			return
-		case !site.Active:
-			writeError(w, http.StatusUnprocessableEntity, "site is archived")
-			return
-		}
-		pickup = site.Location
 	}
 	drop := geo.LatLng{Lat: req.Drop.Lat, Lng: req.Drop.Lng}
 	switch {
@@ -347,7 +347,10 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 
 	in := jobs.NewJob{
 		AppID:          callerOf(r).App.ID,
-		SiteID:         req.SiteID,
+		PickupName:     req.Pickup.Name,
+		PickupRef:      req.Pickup.Ref,
+		DropName:       req.Drop.Name,
+		DropRef:        req.Drop.Ref,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 		Source:         source,
 		Pickup:         pickup,

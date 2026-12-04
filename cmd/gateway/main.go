@@ -97,7 +97,7 @@ func mainErr() error {
 		RatePerSec:     float64(ratePerSec),
 		Burst:          burst,
 		TokenSecret:    []byte(tokenSecret),
-		Agents:         agents.NewDenyList(vk),
+		Agents:         agents.NewLive(vk),
 		AllowAnonymous: allowAnonymous,
 	})
 	if tokenSecret == agents.DevTokenSecret {

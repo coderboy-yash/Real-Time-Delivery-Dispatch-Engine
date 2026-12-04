@@ -33,12 +33,11 @@ export type JobStatus =
   | "UNASSIGNED";
 
 export type Job = {
-  siteId?: string; // pickup is one of the app's sites (Partner Console)
   id: string;
   status: JobStatus;
   source: "api" | "console" | "simulator";
-  pickup: Point;
-  drop: Point;
+  pickup: Point & { name?: string; ref?: string }; // name/ref: the platform's details
+  drop: Point & { name?: string; ref?: string };
   regionId: string;
   route?: { polyline: string; distanceM: number; durationS: number };
   riderId?: string;

@@ -1,6 +1,6 @@
 # 0009 — Agents, agent tokens and tenant isolation
 
-Status: accepted · Platform step P.2/P.3
+Status: accepted · Platform step P.2/P.3 — the agents table and CRUD API were replaced by token-only drivers in [0010](0010-engine-stores-no-master-data.md); tokens, isolation and kicks stand.
 
 ## Problem
 

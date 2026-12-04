@@ -90,14 +90,17 @@ web: ## Run the demo UI dev server on http://localhost:5173
 	cd web && npm run dev
 
 .PHONY: web-install
-web-install: ## Install UI dependencies
+web-install: ## Install UI dependencies (console + ForkFleet demo shop)
 	cd web && npm ci
+	cd examples/forkfleet/web && npm ci
 
 .PHONY: demo
 demo: ## Run demo API and UI together (Ctrl+C stops both)
 	@trap 'kill 0' INT TERM; \
 	DEMO_MODE=true go run ./cmd/demo-api & \
 	(cd web && npm run dev) & \
+	FORKFLEET_SIM_RIDERS=80 node examples/forkfleet/server/server.mjs > logs/forkfleet.log 2>&1 & \
+	(cd examples/forkfleet/web && npm run dev -- --clearScreen false > ../../../logs/forkfleet-web.log 2>&1) & \
 	wait
 
 .PHONY: dev
@@ -114,5 +117,7 @@ dev: build ## Run EVERYTHING: all services (3 dispatch instances), simulator, de
 	bin/simulator > logs/simulator.log 2>&1 & \
 	DEMO_MODE=true bin/demo-api > logs/demo-api.log 2>&1 & \
 	(cd web && npm run dev) & \
-	echo "Logs in logs/. Open http://localhost:5173 and pick a fleet size."; \
+	FORKFLEET_SIM_RIDERS=80 node examples/forkfleet/server/server.mjs > logs/forkfleet.log 2>&1 & \
+	(cd examples/forkfleet/web && npm run dev -- --clearScreen false > ../../../logs/forkfleet-web.log 2>&1) & \
+	echo "Logs in logs/. Console: http://localhost:5173 · ForkFleet demo shop: http://localhost:5175"; \
 	wait

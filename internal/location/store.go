@@ -293,3 +293,23 @@ func (s *Store) Positions(ctx context.Context, appID string, ids []string) (map[
 	}
 	return out, nil
 }
+
+// RidersOfApp returns every online rider of one app, with position.
+func (s *Store) RidersOfApp(ctx context.Context, appID string) ([]Rider, error) {
+	keys, err := s.geoKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Rider
+	for _, k := range keys {
+		if appOfKey(k) != appID {
+			continue
+		}
+		rs, err := s.RidersInRegion(ctx, appID, regionOfKey(k))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rs...)
+	}
+	return out, nil
+}
