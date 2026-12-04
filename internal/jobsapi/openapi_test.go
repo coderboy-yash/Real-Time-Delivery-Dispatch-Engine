@@ -33,6 +33,8 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 		"/v1/agents/{id}/token":      {"post"},
 		"/v1/agents/{id}/deactivate": {"post"},
 		"/v1/agents/{id}/activate":   {"post"},
+		"/v1/sites":                  {"post", "get"},
+		"/v1/sites/{id}":             {"get", "patch"},
 	}
 	for path, methods := range want {
 		ops, ok := spec.Paths[path]

@@ -70,6 +70,10 @@ Every major design choice has a short note in [docs/decisions/](docs/decisions/)
   with their tokens; any app can run a simulated fleet from the Partner
   Console → Agents.
 - Details: [0009](docs/decisions/0009-agents-and-tenant-isolation.md).
+- **Sites:** an app's fixed pickup points (restaurants, dark stores). A job's
+  pickup is either `siteId` or coordinates — exactly one; another app's site
+  is "not yours" (422). Simulated orders come from the app's sites when it has
+  any. Partner Console → Sites places them on the map.
 
 ### Phase 3: several dispatch instances
 

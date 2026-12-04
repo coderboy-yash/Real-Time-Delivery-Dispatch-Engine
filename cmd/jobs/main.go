@@ -30,6 +30,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobsapi"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
@@ -40,6 +41,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/metrics"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/run"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/sites"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -118,6 +120,7 @@ func mainErr() error {
 		Agents:      agents.NewStore(pool, vk, []byte(tokenSecret)),
 		Locations:   location.NewStore(vk),
 		Riders:      dispatch.NewRiders(vk),
+		Sites:       sites.NewStore(pool, geo.Bengaluru),
 	})
 	publisher := outbox.New(pool, producer, log, reg, 50*time.Millisecond)
 

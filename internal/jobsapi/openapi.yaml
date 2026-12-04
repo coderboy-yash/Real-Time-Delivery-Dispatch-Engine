@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Dispatch Engine — Jobs & Agents API
+  title: Dispatch Engine API
   version: "1.0"
   description: |
     How a platform's backend asks Dispatch Engine to move something (or
@@ -312,6 +312,82 @@ paths:
               schema: { $ref: "#/components/schemas/Agent" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /v1/sites:
+    post:
+      summary: Add a site (a fixed pickup point)
+      operationId: createSite
+      description: A restaurant, dark store or warehouse. Then create jobs with `siteId` instead of coordinates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewSite" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Site" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    get:
+      summary: List your sites with recent job counts
+      operationId: listSites
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Your sites, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sites:
+                    type: array
+                    items: { $ref: "#/components/schemas/Site" }
+
+  /v1/sites/{id}:
+    get:
+      summary: Get one site
+      operationId: getSite
+      parameters:
+        - { $ref: "#/components/parameters/SiteID" }
+      responses:
+        "200":
+          description: The site.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Site" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      summary: Rename, move or archive a site
+      operationId: updateSite
+      description: Send only the fields to change. `active=false` archives the site (no new jobs; existing jobs continue).
+      parameters:
+        - { $ref: "#/components/parameters/SiteID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                address: { type: string }
+                location: { $ref: "#/components/schemas/Point" }
+                active: { type: boolean }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Site" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     secretKey:
@@ -331,6 +407,12 @@ components:
       in: path
       required: true
       schema: { type: string, example: agt_k2m9x0q7c1v3bz }
+
+    SiteID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, example: site_4k2m9x0q7c1v }
 
   responses:
     Error:
@@ -388,6 +470,34 @@ components:
         createdAt: { type: string, format: date-time }
         deactivatedAt: { type: string, format: date-time }
 
+    NewSite:
+      type: object
+      required: [name, location]
+      properties:
+        name: { type: string, maxLength: 100, example: Italian Darbaar }
+        address: { type: string, maxLength: 300, example: "12th Main, Indiranagar" }
+        location: { $ref: "#/components/schemas/Point" }
+        externalId: { type: string, maxLength: 100, description: "Your own ID for this site; unique within your app.", example: rest-1 }
+
+    Site:
+      type: object
+      properties:
+        id: { type: string, example: site_4k2m9x0q7c1v }
+        externalId: { type: string }
+        name: { type: string }
+        address: { type: string }
+        location: { $ref: "#/components/schemas/Point" }
+        regionId: { type: string, description: "City zone (H3 cell) of the site." }
+        active: { type: boolean, description: "false = archived: takes no new jobs." }
+        stats:
+          type: object
+          description: Only in the list.
+          properties:
+            jobsToday: { type: integer, description: "Jobs created in the last 24 h." }
+            openJobs: { type: integer, description: "Jobs not yet delivered or cancelled." }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
     Point:
       type: object
       required: [lat, lng]
@@ -397,11 +507,18 @@ components:
 
     CreateJobRequest:
       type: object
-      required: [pickup, drop]
-      description: Both points must be inside the service area and at least 200 m apart.
+      required: [drop]
+      description: |
+        The pickup is **either** one of your sites (`siteId`) — a restaurant or
+        store — **or** any coordinates (`pickup`), never both. Pickup and drop
+        must be inside the service area and at least 200 m apart.
       properties:
+        siteId: { type: string, example: site_4k2m9x0q7c1v, description: "One of your active sites." }
         pickup: { $ref: "#/components/schemas/Point" }
         drop: { $ref: "#/components/schemas/Point" }
+      oneOf:
+        - required: [siteId]
+        - required: [pickup]
 
     JobStatus:
       type: string
@@ -418,6 +535,7 @@ components:
         id: { type: string, format: uuid }
         status: { $ref: "#/components/schemas/JobStatus" }
         source: { type: string, enum: [api, console, simulator] }
+        siteId: { type: string, description: "Set when the job was created from one of your sites." }
         pickup: { $ref: "#/components/schemas/Point" }
         drop: { $ref: "#/components/schemas/Point" }
         regionId: { type: string, description: "City zone of the pickup (H3 cell)." }

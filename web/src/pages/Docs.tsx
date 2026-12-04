@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ApiReference } from "../docs/ApiReference";
 import { RiderStreamDocs } from "../docs/RiderStream";
 import { AgentsDocs, RiderAppDocs } from "../docs/Agents";
+import { SitesDocs } from "../docs/Sites";
 import { Code } from "../ui/Code";
 import { Badge } from "../ui/Panel";
 
@@ -11,6 +12,7 @@ const SECTIONS = [
   { id: "authentication", title: "Authentication" },
   { id: "agents", title: "Managing agents" },
   { id: "rider-app", title: "Connecting your rider app" },
+  { id: "sites", title: "Sites (pickup points)" },
   { id: "errors", title: "Errors & limits" },
   { id: "jobs-api", title: "API reference" },
   { id: "rider-stream", title: "Rider Stream API" },
@@ -50,6 +52,12 @@ export function Docs(props: { section: string }) {
             <>
               <H1>Connecting your rider app</H1>
               <RiderAppDocs />
+            </>
+          )}
+          {section === "sites" && (
+            <>
+              <H1>Sites</H1>
+              <SitesDocs />
             </>
           )}
           {section === "errors" && <Errors />}
@@ -133,7 +141,20 @@ function Quickstart() {
         drives simulated riders on real roads as your agents.
       </P>
 
-      <H2>3. Create a job for an order</H2>
+      <H2>3. Add your restaurants or stores (optional)</H2>
+      <P>
+        If orders are picked up from fixed places, register each once as a{" "}
+        <a href="#/docs/sites" className="text-red-300 underline underline-offset-2">
+          site
+        </a>{" "}
+        and send its <C>siteId</C> instead of coordinates:
+      </P>
+      <Code label="curl">{`curl -X POST http://localhost:8080/v1/sites \\
+  -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
+  -d '{"name": "Italian Darbaar", "location": {"lat": 12.9719, "lng": 77.6412}}'
+# then: POST /v1/jobs  {"siteId": "site_…", "drop": {...}}`}</Code>
+
+      <H2>4. Create a job for an order</H2>
       <P>
         When a customer places an order, your backend creates a job: <b className="text-neutral-200">pickup</b> (the
         restaurant or store) to <b className="text-neutral-200">drop</b> (the customer). Send your order ID as the{" "}
@@ -175,7 +196,7 @@ job = requests.post(
         duration. Dispatching happens in the background.
       </P>
 
-      <H2>4. Follow the job</H2>
+      <H2>5. Follow the job</H2>
       <P>Read it any time — it includes the assigned rider, the pickup ETA and a full timeline:</P>
       <Code label="curl">{`curl http://localhost:8080/v1/jobs/$JOB_ID -H "Authorization: Bearer $DISPATCH_SECRET_KEY"`}</Code>
       <Code label="response (shortened)">{`{
@@ -223,7 +244,7 @@ function Concepts() {
       <H2>Apps</H2>
       <P>
         Each platform that integrates is an <b className="text-neutral-200">app</b>. Everything belongs to exactly one
-        app — its jobs and its agents. Apps never see each other's data: another app's job or agent ID returns{" "}
+        app — its jobs, agents and sites. Apps never see each other's data: another app's job, agent or site ID returns{" "}
         <C>404</C>.
       </P>
 
@@ -244,6 +265,12 @@ function Concepts() {
     └───────────┘  rider declined, or didn't answer within 15 s
 SEARCHING, OFFERED, ASSIGNED, AT_PICKUP ─► CANCELLED   (by you)
 SEARCHING ─► UNASSIGNED                                (no rider found within 5 min)`}</Code>
+
+      <H2>Sites</H2>
+      <P>
+        A <b className="text-neutral-200">site</b> is one of your fixed pickup points — a restaurant, dark store or
+        warehouse. A job's pickup is either a site (food, grocery) or any coordinates (parcels).
+      </P>
 
       <H2>How a rider is chosen</H2>
       <ol className="mb-3 ml-5 list-decimal space-y-1 text-[13px] text-neutral-400">

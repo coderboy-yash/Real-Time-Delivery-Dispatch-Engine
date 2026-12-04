@@ -44,6 +44,7 @@ from every other tenant.
 | **Live operations console** — every rider on a city map, pipeline health | Live (v0.1) |
 | **Tenants and API keys** — isolated fleets per platform, keys per tenant | Live |
 | **Agents API** — each platform's own riders, signed login tokens, instant deactivation | Live |
+| **Sites** — fixed pickup points (restaurants, stores); jobs by `siteId` or coordinates | Live |
 | **Jobs API** — REST, idempotent `POST /v1/jobs`, OpenAPI spec | Live |
 | **Webhooks** — signed (HMAC), retried, delivered at least once | Next |
 | **Dispatch policies per tenant** — vehicle type, max pickup ETA, offer timeout, batching window | Next |

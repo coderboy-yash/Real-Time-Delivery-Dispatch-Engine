@@ -37,6 +37,7 @@ type Spec = {
 const METHOD_TONE: Record<string, string> = {
   get: "text-sky-300 border-sky-400/40",
   post: "text-green-300 border-green-500/40",
+  patch: "text-amber-300 border-amber-400/40",
 };
 
 export function ApiReference() {

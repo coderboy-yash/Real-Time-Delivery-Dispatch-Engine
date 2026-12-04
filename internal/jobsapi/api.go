@@ -21,6 +21,10 @@
 //	POST /v1/agents/{id}/token       issue a new login token
 //	POST /v1/agents/{id}/deactivate  block at once (disconnects; no more offers)
 //	POST /v1/agents/{id}/activate    allow again
+//	POST /v1/sites                   add a fixed pickup point (restaurant, store)
+//	GET  /v1/sites                   the app's sites with recent job counts
+//	GET  /v1/sites/{id}              one site
+//	PATCH /v1/sites/{id}             rename, move, archive (active=false)
 //	GET  /v1/openapi.yaml            this API as an OpenAPI 3.1 document
 package jobsapi
 
@@ -44,6 +48,7 @@ import (
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/ratelimit"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/sites"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/valhalla"
 )
 
@@ -66,6 +71,7 @@ type API struct {
 	agents    *agents.Store
 	locations *location.Store  // live agent positions (optional)
 	riders    *dispatch.Riders // live agent states (optional)
+	sites     *sites.Store
 	router    Router
 	log       *slog.Logger
 	area      geo.BBox
@@ -75,8 +81,9 @@ type API struct {
 type Options struct {
 	Apps        *apps.Store
 	Agents      *agents.Store
-	Locations   *location.Store    // optional: live agent positions
-	Riders      *dispatch.Riders   // optional: live agent states
+	Locations   *location.Store  // optional: live agent positions
+	Riders      *dispatch.Riders // optional: live agent states
+	Sites       *sites.Store
 	Limiter     *ratelimit.Limiter // per-key rate limit; nil disables it
 	AllowSignup bool               // open sign-up (local sandbox only)
 }
@@ -84,7 +91,7 @@ type Options struct {
 // New returns the API.
 func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API {
 	return &API{store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
-		agents: opts.Agents, locations: opts.Locations, riders: opts.Riders,
+		agents: opts.Agents, locations: opts.Locations, riders: opts.Riders, sites: opts.Sites,
 		router: router, log: log, area: geo.Bengaluru}
 }
 
@@ -101,6 +108,9 @@ func (a *API) Handler() http.Handler {
 	if a.agents != nil {
 		a.agentRoutes(mux)
 	}
+	if a.sites != nil {
+		a.siteRoutes(mux)
+	}
 	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		_, _ = w.Write(OpenAPISpec)
@@ -115,9 +125,11 @@ type Point struct {
 	Lng float64 `json:"lng"`
 }
 
-// CreateRequest is the body of POST /v1/jobs.
+// CreateRequest is the body of POST /v1/jobs. The pickup is either a site
+// of the app (siteId) or coordinates (pickup) — exactly one of them.
 type CreateRequest struct {
-	Pickup Point  `json:"pickup"`
+	SiteID string `json:"siteId,omitempty"`
+	Pickup *Point `json:"pickup,omitempty"`
 	Drop   Point  `json:"drop"`
 	Source string `json:"source,omitempty"` // api (default) | console | simulator
 }
@@ -133,6 +145,7 @@ type Route struct {
 type JobView struct {
 	ID         string         `json:"id"`
 	Status     jobs.Status    `json:"status"`
+	SiteID     string         `json:"siteId,omitempty"`
 	Source     string         `json:"source"`
 	Pickup     Point          `json:"pickup"`
 	Drop       Point          `json:"drop"`
@@ -158,7 +171,7 @@ type HistoryEntry struct {
 // View converts a job to its API form.
 func View(j jobs.Job) JobView {
 	v := JobView{
-		ID: j.ID, Status: j.Status, Source: j.Source,
+		ID: j.ID, Status: j.Status, SiteID: j.SiteID, Source: j.Source,
 		Pickup: Point{j.Pickup.Lat, j.Pickup.Lng}, Drop: Point{j.Drop.Lat, j.Drop.Lng},
 		RegionID: j.RegionID, RiderID: j.RiderID, Attempts: j.Attempts, PickupETAS: j.PickupETAS,
 		CreatedAt: j.CreatedAt, AssignedAt: j.AssignedAt, PickedUpAt: j.PickedUpAt, FinishedAt: j.FinishedAt,
@@ -283,7 +296,32 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	pickup, drop := geo.LatLng{Lat: req.Pickup.Lat, Lng: req.Pickup.Lng}, geo.LatLng{Lat: req.Drop.Lat, Lng: req.Drop.Lng}
+	var pickup geo.LatLng
+	switch {
+	case (req.SiteID == "") == (req.Pickup == nil):
+		writeError(w, http.StatusUnprocessableEntity, "send exactly one of siteId (one of your sites) or pickup (coordinates)")
+		return
+	case req.Pickup != nil:
+		pickup = geo.LatLng{Lat: req.Pickup.Lat, Lng: req.Pickup.Lng}
+	case a.sites == nil:
+		writeError(w, http.StatusUnprocessableEntity, "sites are not enabled")
+		return
+	default:
+		site, err := a.sites.Get(r.Context(), callerOf(r).App.ID, req.SiteID)
+		switch {
+		case errors.Is(err, sites.ErrNotFound):
+			writeError(w, http.StatusUnprocessableEntity, "siteId is not one of your sites")
+			return
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, "could not load site")
+			return
+		case !site.Active:
+			writeError(w, http.StatusUnprocessableEntity, "site is archived")
+			return
+		}
+		pickup = site.Location
+	}
+	drop := geo.LatLng{Lat: req.Drop.Lat, Lng: req.Drop.Lng}
 	switch {
 	case !a.area.Contains(pickup) || !a.area.Contains(drop):
 		writeError(w, http.StatusUnprocessableEntity, "pickup and drop must be inside the service area (Bengaluru)")
@@ -309,6 +347,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 
 	in := jobs.NewJob{
 		AppID:          callerOf(r).App.ID,
+		SiteID:         req.SiteID,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 		Source:         source,
 		Pickup:         pickup,

@@ -33,6 +33,7 @@ export type JobStatus =
   | "UNASSIGNED";
 
 export type Job = {
+  siteId?: string; // pickup is one of the app's sites (Partner Console)
   id: string;
   status: JobStatus;
   source: "api" | "console" | "simulator";

@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, api, loadSession, saveSession, type App, type KeyInfo, type NewKeys, type Session } from "../partner/api";
+import { ApiError, api, loadSession, saveSession, type App, type KeyInfo, type NewKeys, type Session, type Site } from "../partner/api";
 import type { Job } from "../live/messages";
 import { StatusChip } from "../panels/JobsPanel";
 import { Code, SecretValue } from "../ui/Code";
 import { Badge, Panel } from "../ui/Panel";
 import { AgentsTab } from "../partner/AgentsTab";
+import { SitesTab } from "../partner/SitesTab";
 
-type Tab = "overview" | "agents";
+type Tab = "overview" | "agents" | "sites";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "agents", label: "Agents" },
+  { id: "sites", label: "Sites" },
 ];
 
 /** The Partner Console: where a delivery platform registers its app, gets
  *  its keys and manages its integration. */
 export function PartnerConsole(props: { tab: string }) {
-  const tab: Tab = props.tab === "agents" ? "agents" : "overview";
+  const tab: Tab = TABS.some((t) => t.id === props.tab) ? (props.tab as Tab) : "overview";
   const [session, setSession] = useState<Session | null>(loadSession);
   const [justCreated, setJustCreated] = useState<{ app: App; keys: NewKeys } | null>(null);
 
@@ -207,6 +209,7 @@ function AppDashboard(props: { session: Session; tab: Tab; onSignOut: () => void
   const [app, setApp] = useState<App | null>(null);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -216,6 +219,8 @@ function AppDashboard(props: { session: Session; tab: Tab; onSignOut: () => void
       setKeys(me.keys);
       const list = await api<{ jobs: Job[] }>(session.secretKey, "GET", "/v1/jobs?limit=50");
       setJobs(list.jobs);
+      const s = await api<{ sites: Site[] }>(session.secretKey, "GET", "/v1/sites?includeArchived=true");
+      setSiteNames(Object.fromEntries(s.sites.map((x) => [x.id, x.name])));
       setError(null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) props.onSignOut();
@@ -260,11 +265,13 @@ function AppDashboard(props: { session: Session; tab: Tab; onSignOut: () => void
 
       {props.tab === "agents" ? (
         <AgentsTab session={session} onUnauthorized={props.onSignOut} />
+      ) : props.tab === "sites" ? (
+        <SitesTab session={session} onUnauthorized={props.onSignOut} />
       ) : (
         <>
           <KeysPanel session={session} keys={keys} onChange={load} />
           <TestJob session={session} onCreated={load} />
-          <JobsTable jobs={jobs} />
+          <JobsTable jobs={jobs} siteNames={siteNames} />
         </>
       )}
     </>
@@ -357,7 +364,7 @@ function TestJob(props: { session: Session; onCreated: () => void }) {
   );
 }
 
-function JobsTable(props: { jobs: Job[] }) {
+function JobsTable(props: { jobs: Job[]; siteNames: Record<string, string> }) {
   return (
     <Panel title="Your jobs" action={<span className="text-[11px] text-neutral-500">only this app's jobs · refreshes every 3 s</span>}>
       {props.jobs.length === 0 ? (
@@ -367,6 +374,7 @@ function JobsTable(props: { jobs: Job[] }) {
           <thead className="text-[11px] text-neutral-500">
             <tr className="border-b border-white/6">
               <th className="py-1.5 font-normal">Job</th>
+              <th className="py-1.5 font-normal">From</th>
               <th className="py-1.5 font-normal">Status</th>
               <th className="py-1.5 font-normal">Rider</th>
               <th className="py-1.5 font-normal">Pickup ETA</th>
@@ -377,6 +385,9 @@ function JobsTable(props: { jobs: Job[] }) {
             {props.jobs.map((j) => (
               <tr key={j.id} className="border-b border-white/4">
                 <td className="py-2 font-mono text-neutral-300">{j.id.slice(-12)}</td>
+                <td className="py-2 text-neutral-300">
+                  {j.siteId ? (props.siteNames[j.siteId] ?? j.siteId) : <span className="text-neutral-500">address</span>}
+                </td>
                 <td className="py-2">
                   <StatusChip status={j.status} />
                 </td>

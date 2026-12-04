@@ -45,6 +45,7 @@ type Fence struct {
 type Job struct {
 	ID             string
 	AppID          string
+	SiteID         string // set when the pickup is one of the app's sites
 	Source         string
 	Status         Status
 	Pickup, Drop   geo.LatLng
@@ -92,7 +93,7 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 // Pool exposes the pool (for the outbox publisher).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
-const jobColumns = `id, app_id, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
+const jobColumns = `id, app_id, coalesce(site_id, ''), source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
 	coalesce(route_polyline, ''), coalesce(route_distance_m, 0), coalesce(route_duration_s, 0),
 	coalesce(rider_id, ''), coalesce(offer_id::text, ''), attempts, coalesce(pickup_eta_s, 0),
 	created_at, assigned_at, picked_up_at, finished_at, updated_at`
@@ -100,7 +101,7 @@ const jobColumns = `id, app_id, source, status, pickup_lat, pickup_lng, drop_lat
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var status string
-	err := row.Scan(&j.ID, &j.AppID, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
+	err := row.Scan(&j.ID, &j.AppID, &j.SiteID, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
 		&j.RegionID, &j.Partition, &j.RoutePolyline, &j.RouteDistanceM, &j.RouteDurationS, &j.RiderID, &j.OfferID,
 		&j.Attempts, &j.PickupETAS, &j.CreatedAt, &j.AssignedAt, &j.PickedUpAt, &j.FinishedAt, &j.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -113,6 +114,7 @@ func scanJob(row pgx.Row) (Job, error) {
 // NewJob is the input to CreateJob.
 type NewJob struct {
 	AppID          string // the app creating the job
+	SiteID         string // optional: the pickup site (its coordinates are Pickup)
 	IdempotencyKey string // optional; a retry with the same key (same app) returns the original job
 	Source         string
 	Pickup, Drop   geo.LatLng
@@ -131,11 +133,12 @@ func (s *Store) CreateJob(ctx context.Context, in NewJob) (job Job, created bool
 		id := uuid.Must(uuid.NewV7()).String()
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO jobs (id, app_id, idempotency_key, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng,
-			                  region_id, partition, route_polyline, route_distance_m, route_duration_s)
-			VALUES ($1, $2, nullif($3, ''), $4, 'SEARCHING', $5, $6, $7, $8, $9, $10, nullif($11, ''), nullif($12, 0), nullif($13, 0))
+			                  region_id, partition, route_polyline, route_distance_m, route_duration_s, site_id)
+			VALUES ($1, $2, nullif($3, ''), $4, 'SEARCHING', $5, $6, $7, $8, $9, $10, nullif($11, ''), nullif($12, 0), nullif($13, 0),
+			        nullif($14, ''))
 			ON CONFLICT (app_id, idempotency_key) DO NOTHING`,
 			id, in.AppID, in.IdempotencyKey, in.Source, in.Pickup.Lat, in.Pickup.Lng, in.Drop.Lat, in.Drop.Lng,
-			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS)
+			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS, in.SiteID)
 		if err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}

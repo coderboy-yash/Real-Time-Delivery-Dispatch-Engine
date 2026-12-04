@@ -88,3 +88,17 @@ export type AppFleet = {
   agents: number;
   error?: string;
 };
+
+// ---- Sites (/v1/sites) --------------------------------------------------------
+
+export type Site = {
+  id: string;
+  externalId?: string;
+  name: string;
+  address?: string;
+  location: { lat: number; lng: number };
+  regionId: string;
+  active: boolean;
+  stats?: { jobsToday: number; openJobs: number };
+  createdAt: string;
+};

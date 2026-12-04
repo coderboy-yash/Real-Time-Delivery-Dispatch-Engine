@@ -34,11 +34,61 @@ func NewJobsClient(baseURL, apiKey string) *JobsClient {
 
 // CreateJob creates one job, marked as coming from the simulator.
 func (c *JobsClient) CreateJob(ctx context.Context, pickup, drop geo.LatLng) error {
-	body, _ := json.Marshal(map[string]any{
+	return c.createJob(ctx, map[string]any{
 		"pickup": map[string]float64{"lat": pickup.Lat, "lng": pickup.Lng},
 		"drop":   map[string]float64{"lat": drop.Lat, "lng": drop.Lng},
 		"source": "simulator",
 	})
+}
+
+// CreateJobAtSite creates a job picking up at one of the app's sites.
+func (c *JobsClient) CreateJobAtSite(ctx context.Context, siteID string, drop geo.LatLng) error {
+	return c.createJob(ctx, map[string]any{
+		"siteId": siteID,
+		"drop":   map[string]float64{"lat": drop.Lat, "lng": drop.Lng},
+		"source": "simulator",
+	})
+}
+
+// Site is a pickup site, as the simulator needs it.
+type Site struct {
+	ID       string
+	Location geo.LatLng
+}
+
+// Sites lists the app's active sites.
+func (c *JobsClient) Sites(ctx context.Context) ([]Site, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/sites", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("sites API: status %d", resp.StatusCode)
+	}
+	var body struct {
+		Sites []struct {
+			ID       string             `json:"id"`
+			Location map[string]float64 `json:"location"`
+		} `json:"sites"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	out := make([]Site, len(body.Sites))
+	for i, s := range body.Sites {
+		out[i] = Site{ID: s.ID, Location: geo.LatLng{Lat: s.Location["lat"], Lng: s.Location["lng"]}}
+	}
+	return out, nil
+}
+
+func (c *JobsClient) createJob(ctx context.Context, payload map[string]any) error {
+	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/jobs", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -65,14 +115,24 @@ func (f *Fleet) SetJobsPerMinute(n int) {
 	f.jobsPerMin.Store(int64(max(0, min(n, MaxJobsPerMinute))))
 }
 
-// RunJobs creates jobs at the configured rate until ctx is cancelled:
-// random pickups in the busy part of the city, drops 1.5–6 km away —
-// typical food-delivery distances.
+// siteJobs is a JobCreator that also knows the app's sites.
+type siteJobs interface {
+	Sites(ctx context.Context) ([]Site, error)
+	CreateJobAtSite(ctx context.Context, siteID string, drop geo.LatLng) error
+}
+
+// RunJobs creates jobs at the configured rate until ctx is cancelled. If the
+// app has sites (restaurants, stores), orders come from them; otherwise
+// pickups are random points in the busy part of the city. Drops are
+// 1.5–6 km away — typical food-delivery distances.
 func (f *Fleet) RunJobs(ctx context.Context) error {
 	if f.jobs == nil {
 		return nil
 	}
 	rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 7))
+	withSites, _ := f.jobs.(siteJobs)
+	var sites []Site
+	var sitesAt time.Time
 	for {
 		wait := time.Second
 		if rate := f.jobsPerMin.Load(); rate > 0 {
@@ -88,9 +148,20 @@ func (f *Fleet) RunJobs(ctx context.Context) error {
 		if f.jobsPerMin.Load() == 0 {
 			continue
 		}
-		pickup := randomPoint(rng, f.cfg.area)
-		drop := randomPointNear(rng, pickup, 1_500, 6_000, f.cfg.area)
-		if err := f.jobs.CreateJob(ctx, pickup, drop); err != nil {
+		if withSites != nil && time.Since(sitesAt) > 30*time.Second {
+			if list, err := withSites.Sites(ctx); err == nil {
+				sites, sitesAt = list, time.Now()
+			}
+		}
+		var err error
+		if len(sites) > 0 {
+			site := sites[rng.IntN(len(sites))]
+			err = withSites.CreateJobAtSite(ctx, site.ID, randomPointNear(rng, site.Location, 1_500, 6_000, f.cfg.area))
+		} else {
+			pickup := randomPoint(rng, f.cfg.area)
+			err = f.jobs.CreateJob(ctx, pickup, randomPointNear(rng, pickup, 1_500, 6_000, f.cfg.area))
+		}
+		if err != nil {
 			if ctx.Err() == nil {
 				f.log.Warn("could not create job", "error", err)
 			}
