@@ -207,6 +207,7 @@ function TrackMap(props: { data: Tracking; accent: string }) {
   // Vehicle motion state.
   const shown = useRef<LngLat | null>(null); // where the vehicle is drawn
   const facing = useRef<"left" | "right">("left");
+  const tilt = useRef(0); // icon rotation in degrees (clockwise), smoothed
   const road = useRef<RoadPath | null>(null); // the leg the vehicle is following
   const roadTo = useRef<string>(""); // and where that leg leads (pickup | drop)
   const anim = useRef(0); // requestAnimationFrame id
@@ -266,7 +267,9 @@ function TrackMap(props: { data: Tracking; accent: string }) {
             layout: {
               "icon-image": ["get", "icon"],
               "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 14, 1, 16, 1.25],
-              "icon-anchor": "bottom",
+              "icon-anchor": "center",
+              "icon-rotate": ["get", "rotate"],
+              "icon-rotation-alignment": "map",
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
@@ -289,15 +292,28 @@ function TrackMap(props: { data: Tracking; accent: string }) {
 
   const src = (map: MapLibreMap, id: string) => map.getSource(id) as GeoJSONSource | undefined;
 
-  const placeVehicle = (map: MapLibreMap, at: LngLat | null, from?: LngLat) => {
-    if (from && at) {
-      const dx = (at[0] - from[0]) * 111_320;
-      if (dx > 0.3) facing.current = "right";
-      else if (dx < -0.3) facing.current = "left";
+  // Turn the vehicle to the road's heading. The picture is a side view, so
+  // it is never drawn upside down: heading east it faces right tilted up to
+  // ±90°, heading west it faces left. `ahead` is a point a little further
+  // along the way (the road under the vehicle, not GPS jitter).
+  const placeVehicle = (map: MapLibreMap, at: LngLat | null, ahead?: LngLat) => {
+    if (at && ahead) {
+      const dx = (ahead[0] - at[0]) * 111_320 * Math.cos((at[1] * Math.PI) / 180);
+      const dy = (ahead[1] - at[1]) * 110_540;
+      if (Math.hypot(dx, dy) > 0.5) {
+        const theta = (Math.atan2(dy, dx) * 180) / Math.PI; // 0 = east, 90 = north
+        // A little hysteresis around straight north/south so it doesn't flip-flop.
+        if (theta > -80 && theta < 80) facing.current = "right";
+        else if (theta > 100 || theta < -100) facing.current = "left";
+        const want = facing.current === "right" ? -theta : -(theta > 0 ? theta - 180 : theta + 180);
+        let diff = want - tilt.current;
+        diff = ((diff + 540) % 360) - 180;
+        tilt.current += diff * 0.25; // ease into turns
+      }
     }
     shown.current = at;
     const v = latest.current.rider?.vehicle || "scooter";
-    src(map, "rider")?.setData(at ? point(at, { icon: `vehicle-${v}-${facing.current}` }) : empty);
+    src(map, "rider")?.setData(at ? point(at, { icon: `vehicle-${v}-${facing.current}`, rotate: tilt.current }) : empty);
   };
 
   const draw = (map: MapLibreMap, d: Tracking) => {
@@ -324,7 +340,8 @@ function TrackMap(props: { data: Tracking; accent: string }) {
       // Journey's end: park at the customer's door.
       road.current = null;
       src(map, "leg")?.setData(empty);
-      placeVehicle(map, [d.drop.location.lng, d.drop.location.lat], shown.current ?? undefined);
+      tilt.current = 0; // parked: level
+      placeVehicle(map, [d.drop.location.lng, d.drop.location.lat]);
       return;
     }
     const target: LngLat | null = d.rider?.position ? [d.rider.position.lng, d.rider.position.lat] : null;
@@ -343,8 +360,9 @@ function TrackMap(props: { data: Tracking; accent: string }) {
       src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
     }
     if (!from || distM(from, target) > 3000) {
-      // First sighting (or a big jump): appear there.
-      placeVehicle(map, target);
+      // First sighting (or a big jump): appear there, facing along its road.
+      tilt.current = 0;
+      placeVehicle(map, target, newLeg ? newLeg.at(12) : undefined);
       road.current = newLeg;
       src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
       return;
@@ -361,14 +379,17 @@ function TrackMap(props: { data: Tracking; accent: string }) {
     const step = (now: number) => {
       const t = Math.min(1, (now - startedAt) / duration);
       let at: LngLat;
+      let ahead: LngLat;
       if (alongRoad) {
         const s = start.s + (end.s - start.s) * t;
         at = path.at(s);
+        ahead = path.at(s + 12); // heading of the road just ahead
         src(map, "leg")?.setData(line(path.from(s)));
       } else {
         at = [from[0] + (target[0] - from[0]) * t, from[1] + (target[1] - from[1]) * t];
+        ahead = target;
       }
-      placeVehicle(map, at, shown.current ?? from);
+      placeVehicle(map, at, ahead);
       if (t < 1) {
         anim.current = requestAnimationFrame(step);
       } else {
