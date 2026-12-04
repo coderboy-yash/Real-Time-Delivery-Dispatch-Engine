@@ -1,22 +1,27 @@
 // ForkFleet — a fictional food-delivery platform, built on Dispatch Engine.
 //
-// This is ForkFleet's own backend: it owns restaurants, menus, customers,
-// carts and orders — Dispatch Engine stores none of them. Delivery is the one thing it does NOT run itself: every order
-// becomes a Dispatch Engine job (restaurant -> customer), and Dispatch
-// Engine finds, offers, assigns and tracks the delivery partner. Even the
-// live-tracking map is Dispatch Engine's: we only pass the customer a
-// tracking token for its embeddable widget.
+// This is ForkFleet's own backend. It owns restaurants, menus, drivers,
+// customers, carts and orders — Dispatch Engine stores none of them.
+// Delivery is the one thing ForkFleet does not run itself:
+//   - an order becomes a Dispatch Engine job (restaurant -> customer, with
+//     our names and IDs), plus a tracking link for the customer;
+//   - drivers on shift get a login token for their phone (name and vehicle
+//     inside); Dispatch Engine assigns them and tracks the delivery;
+//   - the live map is Dispatch Engine's widget, embedded on the order page.
 //
-// No dependencies: Node 20+ (built-in fetch and http).
+// Two front-ends use this server: the Customer UI (/api/...) and ForkFleet's
+// staff admin for restaurants and drivers (/api/admin/...). In a real
+// product the admin API would sit behind staff login.
+//
+// No dependencies: Node 20+.
 //
 // Settings (environment variables):
 //   PORT                   default 8095
 //   DISPATCH_URL           Dispatch Engine API (default http://127.0.0.1:8080)
 //   FORKFLEET_SECRET_KEY   ForkFleet's secret key; if unset, the server registers
 //                          a sandbox app on first start and keeps its keys in .data/
-//   SIMULATOR_URL          simulator control API (default http://127.0.0.1:8091)
-//   FORKFLEET_SIM_RIDERS   simulated delivery partners to run as ForkFleet's own
-//                          agents (default 0 = none; the demo uses 80)
+//   SIMULATOR_URL          demo only: the simulator plays our on-shift drivers'
+//                          phones (default http://127.0.0.1:8091; "" = off)
 
 import http from "node:http";
 import { randomUUID } from "node:crypto";
@@ -24,18 +29,21 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Dispatch, DispatchError } from "./dispatch.mjs";
+import { Store } from "./store.mjs";
+import { ZONES, zoneById } from "./zones.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(here, "..", ".data");
 const PORT = Number(process.env.PORT ?? 8095);
 const DISPATCH_URL = process.env.DISPATCH_URL ?? "http://127.0.0.1:8080";
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:8091";
-const SIM_RIDERS = Number(process.env.FORKFLEET_SIM_RIDERS ?? 0);
 
-const restaurants = JSON.parse(readFileSync(join(here, "restaurants.json"), "utf8"));
-const byId = new Map(restaurants.map((r) => [r.id, r]));
+mkdirSync(dataDir, { recursive: true });
+const db = new Store(dataDir, JSON.parse(readFileSync(join(here, "restaurants.json"), "utf8")));
 
-// ---- Pricing (ForkFleet's business, not Dispatch Engine's) ------------------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- Pricing (ForkFleet's business, not Dispatch Engine's) --------------------
 
 const DELIVERY_RADIUS_M = 7000;
 const PLATFORM_FEE = 5;
@@ -47,19 +55,9 @@ function distanceM(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-function deliveryFee(m) {
-  return 25 + Math.max(0, Math.ceil((m - 3000) / 1000)) * 8;
-}
+const deliveryFee = (m) => 25 + Math.max(0, Math.ceil((m - 3000) / 1000)) * 8;
 
-// ---- Orders (in memory, saved to .data/orders.json) ---------------------------
-
-const ordersFile = join(dataDir, "orders.json");
-const orders = new Map(existsSync(ordersFile) ? JSON.parse(readFileSync(ordersFile, "utf8")).map((o) => [o.id, o]) : []);
-const saveOrders = () => writeFileSync(ordersFile, JSON.stringify([...orders.values()], null, 1));
-
-// ---- Startup: credentials, simulated fleet -----------------------------------
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// ---- Dispatch Engine connection ---------------------------------------------------
 
 async function secretKey() {
   if (process.env.FORKFLEET_SECRET_KEY) return process.env.FORKFLEET_SECRET_KEY;
@@ -71,36 +69,17 @@ async function secretKey() {
   return res.keys.secretKey;
 }
 
-/** Demo only: ask the local simulator to drive delivery partners as our own
- *  agents (a real platform's partners use its rider app instead). */
-async function startFleet(key) {
-  for (let i = 0; i < 30; i++) {
-    try {
-      const res = await fetch(`${SIMULATOR_URL}/fleet`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ count: SIM_RIDERS, jobsPerMinute: 0 }),
-      });
-      if (res.ok) return console.log(`simulator: ${SIM_RIDERS} delivery partners riding for ForkFleet`);
-      console.warn("simulator:", res.status, (await res.text()).trim());
-      return;
-    } catch {
-      await sleep(2000); // simulator not up yet
-    }
-  }
-  console.warn("simulator not reachable; no simulated delivery partners");
-}
+let dispatch = null;
+let key = null;
 
-async function boot() {
-  mkdirSync(dataDir, { recursive: true });
+async function connect() {
   for (let attempt = 1; ; attempt++) {
     try {
-      const key = await secretKey();
-      const dispatch = new Dispatch({ baseUrl: DISPATCH_URL, secretKey: key });
-      await dispatch.listJobs(); // the key works and the engine is up
+      key = await secretKey();
+      const d = new Dispatch({ baseUrl: DISPATCH_URL, secretKey: key });
+      await d.listJobs(); // the key works and the engine is up
       console.log("connected to Dispatch Engine");
-      if (SIM_RIDERS > 0) void startFleet(key);
-      return dispatch;
+      return d;
     } catch (e) {
       if (attempt % 5 === 1) console.warn(`waiting for Dispatch Engine at ${DISPATCH_URL}: ${e.message}`);
       await sleep(2000);
@@ -108,24 +87,72 @@ async function boot() {
   }
 }
 
-// ---- API for the ForkFleet website -------------------------------------------
+// ---- Drivers on shift -> tokens -> their phones (the simulator, in the demo) ----
 
-function publicRestaurant(r, withMenu = false) {
-  const { menu, ...rest } = r;
-  return withMenu ? r : { ...rest, itemsCount: menu.reduce((n, s) => n + s.items.length, 0) };
+const tokens = new Map(); // driver id -> { token, expiresAt, name, vehicle }
+
+/** Issue (or reuse) login tokens for every on-shift driver. A real driver
+ *  app would fetch its own token from us at login; same call. */
+async function shiftTokens() {
+  const onShift = db.drivers.filter((d) => d.onShift);
+  const stale = onShift.filter((d) => {
+    const t = tokens.get(d.id);
+    return !t || t.name !== d.name || t.vehicle !== d.vehicle || Date.parse(t.expiresAt) - Date.now() < 12 * 3600e3;
+  });
+  for (let i = 0; i < stale.length; i += 500) {
+    const batch = stale.slice(i, i + 500);
+    const res = await dispatch.driverTokens(batch);
+    res.tokens.forEach((t, k) => tokens.set(t.agentId, { token: t.token, expiresAt: res.expiresAt, name: batch[k].name, vehicle: batch[k].vehicle }));
+  }
+  return onShift.map((d) => {
+    const z = zoneById(d.zone);
+    return { id: d.id, token: tokens.get(d.id).token, home: z ? { lat: z.lat, lng: z.lng } : undefined };
+  });
 }
 
-/** Our order plus the delivery's stage (for our own order list). The live
- *  map and partner details are in Dispatch Engine's tracking widget. */
-async function orderView(dispatch, o) {
-  let status = null;
-  try {
-    status = (await dispatch.getJob(o.jobId)).status;
-  } catch (e) {
-    console.warn("dispatch lookup failed:", e.message);
+let syncing = Promise.resolve();
+/** Make exactly the on-shift drivers ride (serialised: one sync at a time). */
+function syncShifts() {
+  syncing = syncing.then(async () => {
+    if (!SIMULATOR_URL || !dispatch) return;
+    const drivers = await shiftTokens();
+    const res = await fetch(`${SIMULATOR_URL}/fleet/drivers`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ drivers }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) throw new Error(`simulator: ${res.status} ${(await res.text()).trim()}`);
+  });
+  return syncing.catch((e) => {
+    syncing = Promise.resolve();
+    throw e;
+  });
+}
+
+/** Keep the simulator in step (it may start later or restart). */
+async function keepShiftsInSync() {
+  let ok = false;
+  for (;;) {
+    try {
+      await syncShifts();
+      if (!ok) console.log(`${db.drivers.filter((d) => d.onShift).length} drivers on shift (simulated phones)`);
+      ok = true;
+    } catch (e) {
+      if (ok || Math.random() < 0.2) console.warn("could not sync drivers on shift:", e.message);
+      ok = false;
+    }
+    await sleep(ok ? 60_000 : 3000);
   }
-  const { jobId, ...order } = o;
-  return { ...order, deliveryStatus: status };
+}
+
+// ---- HTTP helpers -------------------------------------------------------------------
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
 }
 
 function send(res, status, body) {
@@ -137,45 +164,79 @@ async function readJSON(req) {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 32_768) throw new Error("body too large");
+    if (raw.length > 65_536) throw new HttpError(413, "body too large");
   }
-  return JSON.parse(raw || "{}");
+  try {
+    return JSON.parse(raw || "{}");
+  } catch {
+    throw new HttpError(400, "invalid JSON");
+  }
 }
 
-async function placeOrder(dispatch, body) {
-  const r = byId.get(body.restaurantId);
-  if (!r) return [404, { error: "restaurant not found" }];
+const str = (v, max, field) => {
+  const s = typeof v === "string" ? v.trim() : "";
+  if (!s || s.length > max) throw new HttpError(422, `${field} is required (≤ ${max} characters)`);
+  return s;
+};
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item";
+const uniqueId = (base, taken) => {
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+};
+
+const ART = [
+  ["#fde68a", "#f97316"], ["#fecaca", "#b91c1c"], ["#bbf7d0", "#047857"], ["#bfdbfe", "#1d4ed8"],
+  ["#e9d5ff", "#7e22ce"], ["#fed7aa", "#b45309"], ["#fecdd3", "#be123c"], ["#d9f99d", "#4d7c0f"],
+];
+
+// ---- Customer UI API ------------------------------------------------------------------
+
+function publicRestaurant(r, withMenu) {
+  const { menu, open, ...rest } = r;
+  return withMenu ? { ...rest, menu } : { ...rest, itemsCount: menu.reduce((n, s) => n + s.items.length, 0) };
+}
+
+async function orderView(o) {
+  let status = null;
+  try {
+    status = (await dispatch.getJob(o.jobId)).status;
+  } catch (e) {
+    if (!(e instanceof DispatchError && e.status === 404)) console.warn("dispatch lookup failed:", e.message);
+  }
+  const { jobId, ...order } = o;
+  return { ...order, deliveryStatus: status };
+}
+
+async function placeOrder(body) {
+  const r = db.restaurants.find((x) => x.id === body.restaurantId && x.open);
+  if (!r) throw new HttpError(404, "restaurant not found or closed");
   const a = body.address;
-  if (!a || typeof a.lat !== "number" || typeof a.lng !== "number") return [422, { error: "choose a delivery address" }];
+  if (!a || typeof a.lat !== "number" || typeof a.lng !== "number") throw new HttpError(422, "choose a delivery address");
   const dist = distanceM(r.location, a);
-  if (dist > DELIVERY_RADIUS_M) return [422, { error: `${r.name} doesn't deliver that far (${(dist / 1000).toFixed(1)} km)` }];
+  if (dist > DELIVERY_RADIUS_M) throw new HttpError(422, `${r.name} doesn't deliver that far (${(dist / 1000).toFixed(1)} km)`);
 
   const menu = new Map(r.menu.flatMap((s) => s.items).map((i) => [i.id, i]));
   const lines = [];
   for (const { id, qty } of body.items ?? []) {
     const item = menu.get(id);
-    if (!item || !Number.isInteger(qty) || qty < 1 || qty > 20) return [422, { error: "invalid cart" }];
+    if (!item || !Number.isInteger(qty) || qty < 1 || qty > 20) throw new HttpError(422, "invalid cart");
     lines.push({ id, name: item.name, price: item.price, qty, veg: item.veg });
   }
-  if (lines.length === 0) return [422, { error: "your cart is empty" }];
+  if (!lines.length) throw new HttpError(422, "your cart is empty");
 
   const itemTotal = lines.reduce((n, l) => n + l.price * l.qty, 0);
-  const bill = {
-    itemTotal,
-    deliveryFee: deliveryFee(dist),
-    platformFee: PLATFORM_FEE,
-    taxes: Math.round(itemTotal * 0.05),
-  };
+  const bill = { itemTotal, deliveryFee: deliveryFee(dist), platformFee: PLATFORM_FEE, taxes: Math.round(itemTotal * 0.05) };
   bill.total = bill.itemTotal + bill.deliveryFee + bill.platformFee + bill.taxes;
 
   const id = "FF" + randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
-  // The one integration call: deliver from our restaurant to our customer.
+  // The integration: deliver from our restaurant to our customer...
   const job = await dispatch.createJob({
     pickup: { lat: r.location.lat, lng: r.location.lng, name: r.name, ref: r.id },
     drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer" },
     orderId: id,
   });
-  // ...and a link so the customer can watch it.
+  // ...and let the customer watch it.
   const link = await dispatch.createTrackingLink(job.id);
   const order = {
     id,
@@ -188,49 +249,207 @@ async function placeOrder(dispatch, body) {
     trackingToken: link.token,
     placedAt: new Date().toISOString(),
   };
-  orders.set(id, order);
-  saveOrders();
-  return [201, await orderView(dispatch, order)];
+  db.orders.push(order);
+  db.save("orders");
+  return orderView(order);
 }
 
-const dispatchReady = boot();
+// ---- Admin API: restaurants ----------------------------------------------------------
+
+function addRestaurant(b) {
+  const zone = zoneById(b.zone);
+  if (!zone) throw new HttpError(422, "choose a zone");
+  const name = str(b.name, 60, "name");
+  const taken = new Set(db.restaurants.map((r) => r.id));
+  const [from, to] = ART[db.restaurants.length % ART.length];
+  const jitter = () => (Math.random() - 0.5) * 0.008; // within ~400 m of the zone centre
+  const r = {
+    id: uniqueId(slug(name), taken),
+    name,
+    cuisine: str(b.cuisine, 60, "cuisine"),
+    area: zone.name,
+    zone: zone.id,
+    address: (typeof b.address === "string" && b.address.trim()) || zone.name,
+    location: { lat: +(zone.lat + jitter()).toFixed(6), lng: +(zone.lng + jitter()).toFixed(6) },
+    rating: 4.2,
+    priceForTwo: Math.max(100, Math.min(5000, Number(b.priceForTwo) || 400)),
+    prepMin: Math.max(5, Math.min(60, Number(b.prepMin) || 12)),
+    art: { emoji: (typeof b.emoji === "string" && b.emoji.trim().slice(0, 4)) || "🍽️", from, to },
+    open: true,
+    menu: [],
+  };
+  db.restaurants.push(r);
+  db.save("restaurants");
+  return r;
+}
+
+function restaurantOr404(id) {
+  const r = db.restaurants.find((x) => x.id === id);
+  if (!r) throw new HttpError(404, "restaurant not found");
+  return r;
+}
+
+function addItem(r, b) {
+  const section = str(b.section || "Menu", 40, "section");
+  const name = str(b.name, 60, "name");
+  const price = Number(b.price);
+  if (!Number.isInteger(price) || price < 1 || price > 10000) throw new HttpError(422, "price must be a whole number of rupees");
+  let sec = r.menu.find((s) => s.section === section);
+  if (!sec) r.menu.push((sec = { section, items: [] }));
+  const item = {
+    id: uniqueId(slug(name), new Set(r.menu.flatMap((s) => s.items.map((i) => i.id)))),
+    name,
+    price,
+    veg: b.veg !== false,
+    desc: typeof b.desc === "string" ? b.desc.trim().slice(0, 120) : "",
+  };
+  sec.items.push(item);
+  db.save("restaurants");
+  return item;
+}
+
+// ---- Admin API: drivers -----------------------------------------------------------------
+
+const VEHICLES = ["bike", "scooter", "bicycle", "car"];
+
+function addDriver(b) {
+  const zone = zoneById(b.zone);
+  if (!zone) throw new HttpError(422, "choose a zone");
+  if (!VEHICLES.includes(b.vehicle)) throw new HttpError(422, `vehicle must be one of ${VEHICLES.join(", ")}`);
+  const n = db.drivers.reduce((m, d) => Math.max(m, Number(d.id.slice(2)) || 0), 0) + 1;
+  const d = {
+    id: `d-${String(n).padStart(3, "0")}`,
+    name: str(b.name, 60, "name"),
+    phone: typeof b.phone === "string" ? b.phone.trim().slice(0, 20) : "",
+    vehicle: b.vehicle,
+    zone: zone.id,
+    onShift: b.onShift === true,
+    createdAt: new Date().toISOString(),
+  };
+  db.drivers.push(d);
+  db.save("drivers");
+  return d;
+}
+
+/** Our drivers, with their live state from Dispatch Engine (online ones). */
+async function driversWithStatus() {
+  let live = [];
+  try {
+    live = (await dispatch.liveDrivers()).agents;
+  } catch (e) {
+    console.warn("live drivers unavailable:", e.message);
+  }
+  const byId = new Map(live.map((a) => [a.id, a]));
+  return db.drivers.map((d) => ({ ...d, status: byId.get(d.id)?.status ?? "offline" }));
+}
+
+async function setShift(id, onShift) {
+  const d = db.drivers.find((x) => x.id === id);
+  if (!d) throw new HttpError(404, "driver not found");
+  if (!onShift && d.onShift) {
+    const { status } = await dispatch.driverStatus(id);
+    if (status === "on_job" || status === "offered") {
+      throw new HttpError(409, `${d.name} is on a delivery — end the shift after it is delivered`);
+    }
+  }
+  d.onShift = onShift;
+  db.save("drivers");
+  await syncShifts().catch((e) => console.warn(e.message));
+  return d;
+}
+
+// ---- Router -------------------------------------------------------------------------------
+
+const routes = [
+  // Customer UI
+  ["GET", /^\/api\/restaurants$/, () => ({ restaurants: db.restaurants.filter((r) => r.open).map((r) => publicRestaurant(r, false)) })],
+  ["GET", /^\/api\/restaurants\/([\w-]+)$/, (m) => {
+    const r = db.restaurants.find((x) => x.id === m[1] && x.open);
+    if (!r) throw new HttpError(404, "restaurant not found or closed");
+    return publicRestaurant(r, true);
+  }],
+  ["POST", /^\/api\/orders$/, async (_m, body) => [201, await placeOrder(body)]],
+  ["GET", /^\/api\/orders\/(FF[A-Z0-9]+)$/, async (m) => orderView(orderOr404(m[1]))],
+  ["POST", /^\/api\/orders\/(FF[A-Z0-9]+)\/cancel$/, async (m) => {
+    const o = orderOr404(m[1]);
+    await dispatch.cancelJob(o.jobId);
+    o.cancelledAt = new Date().toISOString();
+    db.save("orders");
+    return orderView(o);
+  }],
+
+  // Admin: zones, restaurants, menus, drivers, orders
+  ["GET", /^\/api\/admin\/zones$/, () => ({ zones: ZONES })],
+  ["GET", /^\/api\/admin\/restaurants$/, () => ({ restaurants: db.restaurants })],
+  ["POST", /^\/api\/admin\/restaurants$/, (_m, b) => [201, addRestaurant(b)]],
+  ["PATCH", /^\/api\/admin\/restaurants\/([\w-]+)$/, (m, b) => {
+    const r = restaurantOr404(m[1]);
+    if (typeof b.open === "boolean") r.open = b.open;
+    if (b.name !== undefined) r.name = str(b.name, 60, "name");
+    if (b.cuisine !== undefined) r.cuisine = str(b.cuisine, 60, "cuisine");
+    db.save("restaurants");
+    return r;
+  }],
+  ["DELETE", /^\/api\/admin\/restaurants\/([\w-]+)$/, (m) => {
+    restaurantOr404(m[1]);
+    db.restaurants = db.restaurants.filter((r) => r.id !== m[1]);
+    db.save("restaurants");
+    return { deleted: m[1] };
+  }],
+  ["POST", /^\/api\/admin\/restaurants\/([\w-]+)\/items$/, (m, b) => [201, addItem(restaurantOr404(m[1]), b)]],
+  ["DELETE", /^\/api\/admin\/restaurants\/([\w-]+)\/items\/([\w-]+)$/, (m) => {
+    const r = restaurantOr404(m[1]);
+    for (const s of r.menu) s.items = s.items.filter((i) => i.id !== m[2]);
+    r.menu = r.menu.filter((s) => s.items.length);
+    db.save("restaurants");
+    return r;
+  }],
+  ["GET", /^\/api\/admin\/drivers$/, async () => ({ drivers: await driversWithStatus() })],
+  ["POST", /^\/api\/admin\/drivers$/, async (_m, b) => {
+    const d = addDriver(b);
+    if (d.onShift) await syncShifts().catch((e) => console.warn(e.message));
+    return [201, d];
+  }],
+  ["POST", /^\/api\/admin\/drivers\/(d-\d+)\/shift$/, async (m, b) => setShift(m[1], b.onShift === true)],
+  ["DELETE", /^\/api\/admin\/drivers\/(d-\d+)$/, (m) => {
+    const d = db.drivers.find((x) => x.id === m[1]);
+    if (!d) throw new HttpError(404, "driver not found");
+    if (d.onShift) throw new HttpError(409, "end the driver's shift first");
+    db.drivers = db.drivers.filter((x) => x.id !== m[1]);
+    db.save("drivers");
+    return { deleted: m[1] };
+  }],
+  ["GET", /^\/api\/admin\/orders$/, async () => ({
+    orders: await Promise.all([...db.orders].reverse().slice(0, 50).map(orderView)),
+  })],
+];
+
+function orderOr404(id) {
+  const o = db.orders.find((x) => x.id === id);
+  if (!o) throw new HttpError(404, "order not found");
+  return o;
+}
+
+const ready = connect().then((d) => {
+  dispatch = d;
+  void keepShiftsInSync();
+});
 
 http
   .createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    const path = url.pathname;
+    const path = new URL(req.url, "http://localhost").pathname;
     try {
-      if (req.method === "GET" && path === "/api/restaurants") {
-        return send(res, 200, { restaurants: restaurants.map((r) => publicRestaurant(r)) });
+      const route = routes.find(([method, re]) => method === req.method && re.test(path));
+      if (!route) return send(res, 404, { error: "not found" });
+      if (!dispatch && !(await Promise.race([ready.then(() => true), sleep(3000).then(() => false)]))) {
+        return send(res, 503, { error: "delivery service is starting; try again in a moment" });
       }
-      let m = path.match(/^\/api\/restaurants\/([\w-]+)$/);
-      if (req.method === "GET" && m) {
-        const r = byId.get(m[1]);
-        return r ? send(res, 200, publicRestaurant(r, true)) : send(res, 404, { error: "restaurant not found" });
-      }
-      const dispatch = await Promise.race([dispatchReady, sleep(3000).then(() => null)]);
-      if (!dispatch) return send(res, 503, { error: "delivery service is starting; try again in a moment" });
-
-      if (req.method === "POST" && path === "/api/orders") {
-        const [status, body] = await placeOrder(dispatch, await readJSON(req));
-        return send(res, status, body);
-      }
-      m = path.match(/^\/api\/orders\/(FF[A-Z0-9]+)(\/cancel)?$/);
-      const order = m && orders.get(m[1]);
-      if (m && !order) return send(res, 404, { error: "order not found" });
-      if (req.method === "GET" && m && !m[2]) return send(res, 200, await orderView(dispatch, order));
-      if (req.method === "POST" && m && m[2]) {
-        await dispatch.cancelJob(order.jobId);
-        order.cancelledAt = new Date().toISOString();
-        saveOrders();
-        return send(res, 200, await orderView(dispatch, order));
-      }
-      send(res, 404, { error: "not found" });
+      const body = ["POST", "PATCH", "PUT"].includes(req.method) ? await readJSON(req) : {};
+      const out = await route[2](path.match(route[1]), body);
+      return Array.isArray(out) ? send(res, out[0], out[1]) : send(res, 200, out);
     } catch (e) {
-      if (e instanceof DispatchError) {
-        // e.g. 409 "can no longer be cancelled": pass the reason on.
-        return send(res, e.status === 409 ? 409 : 502, { error: e.message });
-      }
+      if (e instanceof HttpError) return send(res, e.status, { error: e.message });
+      if (e instanceof DispatchError) return send(res, e.status === 409 ? 409 : 502, { error: e.message });
       console.error(e);
       send(res, 500, { error: "something went wrong" });
     }

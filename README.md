@@ -69,11 +69,14 @@ Every major design choice has a short note in [docs/decisions/](docs/decisions/)
 - **Instant blocking** without a directory: an expiring Valkey deny-list entry
   plus a pub/sub kick closes the driver's stream within a second.
 - **Live tracking is the engine's:** a per-job tracking token and an embeddable
-  `<dispatch-tracking>` widget (hosted page: map, driver, road ETA). The
-  platform's site has no map code.
+  `<dispatch-tracking>` widget (hosted page: map, the partner's vehicle
+  gliding along the road, road ETA). The platform's site has no map code.
 - **ForkFleet demo** ([examples/forkfleet](examples/forkfleet/)): a fictional
-  food-delivery site and its tiny Node backend, integrated with a few API calls
-  — order food, watch a simulated driver get assigned and deliver.
+  food-delivery platform integrated with three API calls. Its **Admin** adds
+  restaurants, menus and delivery partners and runs shifts; its **Customer UI**
+  takes orders. Drivers on shift are simulated with exactly the tokens
+  ForkFleet issued; the customer watches the partner's vehicle move along the
+  road to their door in the embedded tracking widget.
 
 ### Phase 3: several dispatch instances
 

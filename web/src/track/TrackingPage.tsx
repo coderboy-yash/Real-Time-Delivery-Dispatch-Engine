@@ -4,6 +4,8 @@ import "../map/setup";
 import type { FeatureCollection } from "geojson";
 import { BENGALURU_BOUNDS, cityStyle } from "../map/style";
 import { decodePolyline } from "../lib/polyline";
+import { RoadPath, distM, type LngLat } from "./path";
+import { vehicleImages } from "./vehicles";
 
 type Point = { lat: number; lng: number };
 type Stage = "searching" | "to_pickup" | "at_pickup" | "to_drop" | "delivered" | "cancelled" | "unassigned";
@@ -181,21 +183,33 @@ function StatusCard(props: { data: Tracking | null; error: string | null; accent
 const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 function line(coords: [number, number][]): FeatureCollection {
-  return { type: "FeatureCollection", features: coords.length ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] : [] };
+  return coords.length > 1
+    ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] }
+    : empty;
 }
 
-function point(p: Point | undefined, props: Record<string, unknown> = {}): FeatureCollection {
-  return { type: "FeatureCollection", features: p ? [{ type: "Feature", properties: props, geometry: { type: "Point", coordinates: [p.lng, p.lat] } }] : [] };
+function point(p: Point | LngLat | undefined, props: Record<string, unknown> = {}): FeatureCollection {
+  if (!p) return empty;
+  const c: LngLat = Array.isArray(p) ? p : [p.lng, p.lat];
+  return { type: "FeatureCollection", features: [{ type: "Feature", properties: props, geometry: { type: "Point", coordinates: c } }] };
 }
 
+/** The live map: the partner's vehicle glides along the road towards the
+ *  next stop, facing the way it travels, eating the route line behind it. */
 function TrackMap(props: { data: Tracking; accent: string }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const ready = useRef(false);
   const latest = useRef(props.data);
   latest.current = props.data;
-  const shown = useRef<Point | null>(null); // where the rider marker is drawn now
   const fittedFor = useRef(""); // the stage (and whether a rider was shown) the view was framed for
+
+  // Vehicle motion state.
+  const shown = useRef<LngLat | null>(null); // where the vehicle is drawn
+  const facing = useRef<"left" | "right">("left");
+  const road = useRef<RoadPath | null>(null); // the leg the vehicle is following
+  const roadTo = useRef<string>(""); // and where that leg leads (pickup | drop)
+  const anim = useRef(0); // requestAnimationFrame id
 
   useEffect(() => {
     if (!container.current) return;
@@ -210,7 +224,8 @@ function TrackMap(props: { data: Tracking; accent: string }) {
     });
     map.on("load", () => {
       for (const id of ["route", "leg", "pickup", "drop", "rider"]) map.addSource(id, { type: "geojson", data: empty });
-      map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round" }, paint: { "line-color": "#737373", "line-width": 3, "line-dasharray": [1.5, 1.5] } });
+      map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round" }, paint: { "line-color": "#a3a3a3", "line-width": 3, "line-dasharray": [1.5, 1.5] } });
+      map.addLayer({ id: "leg-casing", type: "line", source: "leg", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 8 } });
       map.addLayer({ id: "leg", type: "line", source: "leg", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": props.accent, "line-width": 5 } });
       map.addLayer({ id: "pickup", type: "circle", source: "pickup", paint: { "circle-radius": 8, "circle-color": "#ffffff", "circle-stroke-color": "#171717", "circle-stroke-width": 3 } });
       map.addLayer({ id: "drop", type: "circle", source: "drop", paint: { "circle-radius": 8, "circle-color": "#171717", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } });
@@ -228,15 +243,43 @@ function TrackMap(props: { data: Tracking; accent: string }) {
         layout: { "text-field": "You", "text-font": ["Noto Sans Medium"], "text-size": 12, "text-offset": [0, 1.4], "text-anchor": "top" },
         paint: { "text-color": "#171717", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
       });
-      map.addLayer({ id: "rider-halo", type: "circle", source: "rider", paint: { "circle-radius": 16, "circle-color": props.accent, "circle-opacity": 0.18 } });
-      map.addLayer({ id: "rider", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": props.accent, "circle-stroke-color": "#ffffff", "circle-stroke-width": 2.5 } });
+      // A dot until the vehicle pictures are ready — the map never waits.
+      map.addLayer({ id: "rider-dot", type: "circle", source: "rider", paint: { "circle-radius": 7, "circle-color": props.accent, "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } });
       ready.current = true;
       draw(map, latest.current);
+
+      // Every vehicle type, both ways (the partner, and so the vehicle, is
+      // known only once one is assigned); then swap the dot for the vehicle.
+      void Promise.all(
+        ["scooter", "bike", "bicycle", "car"].map(async (v) => {
+          const img = await vehicleImages(v, props.accent);
+          map.addImage(`vehicle-${v}-left`, img.left, { pixelRatio: 2 });
+          map.addImage(`vehicle-${v}-right`, img.right, { pixelRatio: 2 });
+        }),
+      )
+        .then(() => {
+          if (!mapRef.current) return;
+          map.addLayer({
+            id: "rider",
+            type: "symbol",
+            source: "rider",
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.7, 14, 1, 16, 1.25],
+              "icon-anchor": "bottom",
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true,
+            },
+          });
+          map.removeLayer("rider-dot");
+        })
+        .catch(() => {}); // keep the dot
     });
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(container.current);
     mapRef.current = map;
     return () => {
+      cancelAnimationFrame(anim.current);
       resize.disconnect();
       ready.current = false;
       map.remove();
@@ -244,46 +287,96 @@ function TrackMap(props: { data: Tracking; accent: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const src = (map: MapLibreMap, id: string) => map.getSource(id) as GeoJSONSource | undefined;
+
+  const placeVehicle = (map: MapLibreMap, at: LngLat | null, from?: LngLat) => {
+    if (from && at) {
+      const dx = (at[0] - from[0]) * 111_320;
+      if (dx > 0.3) facing.current = "right";
+      else if (dx < -0.3) facing.current = "left";
+    }
+    shown.current = at;
+    const v = latest.current.rider?.vehicle || "scooter";
+    src(map, "rider")?.setData(at ? point(at, { icon: `vehicle-${v}-${facing.current}` }) : empty);
+  };
+
   const draw = (map: MapLibreMap, d: Tracking) => {
-    const src = (id: string) => map.getSource(id) as GeoJSONSource | undefined;
     const picked = d.stage === "to_drop" || d.stage === "delivered";
-    src("route")?.setData(d.route && !picked ? line(decodePolyline(d.route.polyline)) : empty);
-    src("leg")?.setData(d.leg ? line(decodePolyline(d.leg.polyline)) : empty);
-    src("pickup")?.setData(point(d.pickup.location, { label: d.pickup.name ?? "Pickup" }));
-    src("drop")?.setData(point(d.drop.location));
+    src(map, "route")?.setData(d.route && !picked ? line(decodePolyline(d.route.polyline)) : empty);
+    src(map, "pickup")?.setData(point(d.pickup.location, { label: d.pickup.name ?? "Pickup" }));
+    src(map, "drop")?.setData(point(d.drop.location));
+
     // Re-frame when the stage changes (or the partner first appears): the
     // partner and where they are heading next stay in view.
     const frame = `${d.stage}:${d.rider?.position ? 1 : 0}`;
     if (fittedFor.current !== frame) {
       const b = new LngLatBounds();
-      const next = d.stage === "to_drop" ? [d.drop.location] : [d.pickup.location, d.drop.location];
+      const next = d.stage === "to_drop" || d.stage === "delivered" ? [d.drop.location] : [d.pickup.location, d.drop.location];
       for (const p of [...next, d.rider?.position]) if (p) b.extend([p.lng, p.lat]);
-      map.fitBounds(b, { padding: { top: 50, left: 50, right: 50, bottom: 80 }, maxZoom: 15, duration: fittedFor.current ? 800 : 0 });
+      map.fitBounds(b, { padding: { top: 70, left: 60, right: 60, bottom: 110 }, maxZoom: 15.5, duration: fittedFor.current ? 800 : 0 });
       fittedFor.current = frame;
     }
-    animateRider(map, d.rider?.position);
-  };
 
-  // Glide the rider from where it is drawn to its new position, instead of
-  // jumping every few seconds.
-  const animateRider = (map: MapLibreMap, to: Point | undefined) => {
-    const src = map.getSource("rider") as GeoJSONSource | undefined;
-    if (!src) return;
-    if (!to) {
-      shown.current = null;
-      src.setData(empty);
+    cancelAnimationFrame(anim.current);
+    const newLeg = d.leg ? new RoadPath(decodePolyline(d.leg.polyline)) : null;
+
+    if (d.stage === "delivered") {
+      // Journey's end: park at the customer's door.
+      road.current = null;
+      src(map, "leg")?.setData(empty);
+      placeVehicle(map, [d.drop.location.lng, d.drop.location.lat], shown.current ?? undefined);
       return;
     }
-    const from = shown.current ?? to;
-    const start = performance.now();
+    const target: LngLat | null = d.rider?.position ? [d.rider.position.lng, d.rider.position.lat] : null;
+    if (!target) {
+      road.current = null;
+      src(map, "leg")?.setData(empty);
+      placeVehicle(map, null);
+      return;
+    }
+    const from = shown.current;
+    if (d.leg?.to !== roadTo.current) {
+      // New destination (e.g. picked up): show the new route at once; the
+      // vehicle glides straight to its reported spot.
+      road.current = null;
+      roadTo.current = d.leg?.to ?? "";
+      src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
+    }
+    if (!from || distM(from, target) > 3000) {
+      // First sighting (or a big jump): appear there.
+      placeVehicle(map, target);
+      road.current = newLeg;
+      src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
+      return;
+    }
+
+    // Follow the road we were already showing, if the new position is on it
+    // and ahead of us; otherwise glide straight (e.g. the leg was re-planned).
+    const path = road.current;
+    const start = path?.project(from);
+    const end = path?.project(target);
+    const alongRoad = path && start && end && end.off < 60 && end.s >= start.s;
+    const startedAt = performance.now();
+    const duration = POLL_MS * 0.95;
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / (POLL_MS * 0.9));
-      const p = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
-      shown.current = p;
-      src.setData(point(p));
-      if (t < 1) requestAnimationFrame(step);
+      const t = Math.min(1, (now - startedAt) / duration);
+      let at: LngLat;
+      if (alongRoad) {
+        const s = start.s + (end.s - start.s) * t;
+        at = path.at(s);
+        src(map, "leg")?.setData(line(path.from(s)));
+      } else {
+        at = [from[0] + (target[0] - from[0]) * t, from[1] + (target[1] - from[1]) * t];
+      }
+      placeVehicle(map, at, shown.current ?? from);
+      if (t < 1) {
+        anim.current = requestAnimationFrame(step);
+      } else {
+        road.current = newLeg;
+        src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
+      }
     };
-    requestAnimationFrame(step);
+    anim.current = requestAnimationFrame(step);
   };
 
   useEffect(() => {

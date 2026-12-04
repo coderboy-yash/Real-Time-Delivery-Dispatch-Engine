@@ -43,6 +43,20 @@ export class Dispatch {
   createJob({ pickup, drop, orderId }) {
     return this.#call("POST", "/v1/jobs", { pickup, drop }, { "Idempotency-Key": orderId });
   }
+  /** Login tokens for our drivers (their name and vehicle go inside). */
+  driverTokens(drivers, ttlHours = 72) {
+    return this.#call("POST", "/v1/agents/tokens", {
+      agents: drivers.map((d) => ({ id: d.id, name: d.name, vehicle: d.vehicle })),
+      ttlHours,
+    });
+  }
+  /** Our drivers as Dispatch Engine sees them right now (online ones). */
+  liveDrivers() {
+    return this.#call("GET", "/v1/agents");
+  }
+  driverStatus(id) {
+    return this.#call("GET", `/v1/agents/${encodeURIComponent(id)}`);
+  }
   listJobs() {
     return this.#call("GET", "/v1/jobs?limit=1");
   }

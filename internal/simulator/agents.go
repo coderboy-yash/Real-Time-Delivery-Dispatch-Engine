@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 )
 
 // Credential is how one simulated rider logs in: its agent ID and token.
@@ -16,6 +18,7 @@ import (
 type Credential struct {
 	ID    string
 	Token string
+	Home  *geo.LatLng // where the driver starts and stays around when idle (optional)
 }
 
 // AgentSource provides the agents a fleet drives as.

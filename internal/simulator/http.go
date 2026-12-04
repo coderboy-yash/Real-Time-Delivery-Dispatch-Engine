@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 )
 
 // MaxRiders caps all fleets together. Everything (Docker, Kafka, every
@@ -21,6 +23,9 @@ const MaxRiders = 1_000
 //	POST /fleet {"count": 50, "jobsPerMinute": 6}   with Authorization: Bearer sk_...
 //	     -> the fleet of the app owning that key, driving that app's own agents
 //	GET  /fleet                      (same header) -> that app's AppFleet
+//	PUT  /fleet/drivers {"drivers": [{"id": "d-1", "token": "at_…", "home": {"lat":…,"lng":…}}]}
+//	     (same header) -> exactly these drivers of that app ride; for a platform
+//	     that manages its own drivers and issues their tokens
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
@@ -79,6 +84,33 @@ func (m *Manager) Handler() http.Handler {
 			return
 		}
 		fleet, err := m.AppFleetFor(r.Context(), key)
+		writeFleet(w, fleet, err)
+	})
+	mux.HandleFunc("PUT /fleet/drivers", func(w http.ResponseWriter, r *http.Request) {
+		key, ok := bearer(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Drivers []struct {
+				ID    string      `json:"id"`
+				Token string      `json:"token"`
+				Home  *geo.LatLng `json:"home"`
+			} `json:"drivers"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		creds := make([]Credential, 0, len(req.Drivers))
+		for _, d := range req.Drivers {
+			if d.ID == "" || d.Token == "" {
+				http.Error(w, "each driver needs id and token", http.StatusBadRequest)
+				return
+			}
+			creds = append(creds, Credential{ID: d.ID, Token: d.Token, Home: d.Home})
+		}
+		fleet, err := m.SetAppDrivers(r.Context(), key, creds)
 		writeFleet(w, fleet, err)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

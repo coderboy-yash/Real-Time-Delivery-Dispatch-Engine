@@ -1,12 +1,26 @@
 import { useEffect, useState } from "react";
 
-export type Route = { page: "home" } | { page: "restaurant"; id: string } | { page: "order"; id: string } | { page: "orders" };
+export type Route =
+  | { page: "home" }
+  | { page: "restaurant"; id: string }
+  | { page: "order"; id: string }
+  | { page: "orders" }
+  | { page: "admin-restaurants" }
+  | { page: "admin-menu"; id: string }
+  | { page: "admin-drivers" }
+  | { page: "admin-orders" };
 
 function parse(): Route {
-  const [a, b] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const [a, b, c] = window.location.hash.replace(/^#\/?/, "").split("/");
   if (a === "r" && b) return { page: "restaurant", id: b };
   if (a === "order" && b) return { page: "order", id: b };
   if (a === "orders") return { page: "orders" };
+  if (a === "admin") {
+    if (b === "restaurants" && c) return { page: "admin-menu", id: c };
+    if (b === "drivers") return { page: "admin-drivers" };
+    if (b === "orders") return { page: "admin-orders" };
+    return { page: "admin-restaurants" };
+  }
   return { page: "home" };
 }
 
@@ -24,3 +38,4 @@ export function useRoute(): Route {
 }
 
 export const go = (hash: string) => (window.location.hash = hash);
+export const isAdmin = (r: Route) => r.page.startsWith("admin");

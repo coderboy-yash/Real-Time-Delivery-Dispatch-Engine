@@ -40,9 +40,10 @@ type Manager struct {
 	newApp  func(apiKey string) appClient
 	sandbox *Fleet
 
-	mu     sync.Mutex
-	ctx    context.Context
-	fleets map[string]*managedFleet // appID ->
+	mu      sync.Mutex
+	ctx     context.Context
+	fleets  map[string]*managedFleet // appID -> generated fleet
+	drivers map[string]*DriverFleet  // appID -> the platform's own on-shift drivers
 }
 
 type managedFleet struct {
@@ -59,7 +60,7 @@ type appClient interface {
 // NewManager returns a manager whose sandbox fleet uses sandboxKey. apiURL
 // is the public API (agents and jobs are created through it).
 func NewManager(base Options, apiURL, sandboxKey string) *Manager {
-	m := &Manager{base: base, apiURL: apiURL, fleets: map[string]*managedFleet{}}
+	m := &Manager{base: base, apiURL: apiURL, fleets: map[string]*managedFleet{}, drivers: map[string]*DriverFleet{}}
 	m.newApp = func(key string) appClient { return NewAgentsClient(apiURL, key) }
 	opts := base
 	opts.Agents = NewAgentsClient(apiURL, sandboxKey)
@@ -124,6 +125,31 @@ func (m *Manager) SetAppFleet(ctx context.Context, apiKey string, count, jobsPer
 	return AppFleet{AppID: appID, AppName: mf.name, Status: mf.fleet.Status()}, nil
 }
 
+// SetAppDrivers makes exactly these drivers of the app that owns apiKey ride
+// (the drivers its operators put on shift, with the tokens its backend
+// issued). Drivers already riding keep their session.
+func (m *Manager) SetAppDrivers(ctx context.Context, apiKey string, creds []Credential) (AppFleet, error) {
+	appID, name, err := m.newApp(apiKey).App(ctx)
+	if err != nil {
+		return AppFleet{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx == nil {
+		return AppFleet{}, errors.New("simulator: not running")
+	}
+	if err := m.checkCap(appID+"#drivers", len(creds)); err != nil {
+		return AppFleet{}, err
+	}
+	d, ok := m.drivers[appID]
+	if !ok {
+		d = newDriverFleet(m.ctx, m.base, m.base.Log)
+		m.drivers[appID] = d
+	}
+	d.Set(creds)
+	return AppFleet{AppID: appID, AppName: name, Status: d.Status()}, nil
+}
+
 // AppFleetFor returns the fleet of the app that owns apiKey.
 func (m *Manager) AppFleetFor(ctx context.Context, apiKey string) (AppFleet, error) {
 	appID, name, err := m.newApp(apiKey).App(ctx)
@@ -157,6 +183,11 @@ func (m *Manager) Status() ManagerStatus {
 		out.TotalRunning += st.Running
 		out.Fleets = append(out.Fleets, AppFleet{AppID: id, AppName: mf.name, Status: st})
 	}
+	for id, d := range m.drivers {
+		st := d.Status()
+		out.TotalRunning += st.Running
+		out.Fleets = append(out.Fleets, AppFleet{AppID: id, AppName: "own drivers", Status: st})
+	}
 	sort.Slice(out.Fleets, func(i, j int) bool { return out.Fleets[i].AppID < out.Fleets[j].AppID })
 	return out
 }
@@ -171,6 +202,11 @@ func (m *Manager) checkCap(appID string, count int) error {
 	for id, mf := range m.fleets {
 		if id != appID {
 			others += mf.fleet.Status().Target
+		}
+	}
+	for id, d := range m.drivers {
+		if id+"#drivers" != appID {
+			others += d.Status().Running
 		}
 	}
 	if others+count > MaxRiders {

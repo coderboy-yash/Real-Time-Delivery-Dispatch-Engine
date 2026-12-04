@@ -54,6 +54,7 @@ type rider struct {
 
 	pos     geo.LatLng
 	heading float64
+	home    *geo.LatLng // idle cruising stays around here, if set
 }
 
 func newRider(index int, seed uint64, cred Credential, cfg *riderConfig) *rider {
@@ -67,6 +68,10 @@ func newRider(index int, seed uint64, cred Credential, cfg *riderConfig) *rider 
 		cfg:      cfg,
 	}
 	r.pos = randomPoint(rng, cfg.area)
+	if cred.Home != nil {
+		r.home = cred.Home
+		r.pos = randomPointNear(rng, *cred.Home, 100, 1_200, geo.Bengaluru)
+	}
 	return r
 }
 
@@ -380,6 +385,10 @@ func (r *rider) planTrip(ctx context.Context, rng *rand.Rand, from geo.LatLng, d
 				attempt = 1
 			}
 			to = randomPointNear(rng, from, 2_000, 8_000, r.cfg.area)
+			if r.home != nil {
+				// A real driver waits for orders around their usual zone.
+				to = randomPointNear(rng, *r.home, 300, 2_500, geo.Bengaluru)
+			}
 		}
 
 		select {

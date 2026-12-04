@@ -1,21 +1,31 @@
 import { useState } from "react";
-import { useRoute } from "./lib/route";
+import { isAdmin, useRoute } from "./lib/route";
 import { ADDRESSES, address, setAddress, useStore } from "./lib/store";
 import { Home } from "./pages/Home";
 import { RestaurantPage } from "./pages/Restaurant";
 import { OrderPage } from "./pages/Order";
 import { OrdersPage } from "./pages/Orders";
+import { AdminRestaurants } from "./pages/admin/Restaurants";
+import { AdminMenu } from "./pages/admin/Menu";
+import { AdminDrivers } from "./pages/admin/Drivers";
+import { AdminOrders } from "./pages/admin/Orders";
 
 export function App() {
   const route = useRoute();
+  const admin = isAdmin(route);
   return (
     <div className="flex min-h-screen flex-col">
-      <Header />
+      <ModeBar admin={admin} />
+      {admin ? <AdminHeader page={route.page} /> : <Header />}
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-6">
         {route.page === "home" && <Home />}
         {route.page === "restaurant" && <RestaurantPage id={route.id} />}
         {route.page === "order" && <OrderPage id={route.id} />}
         {route.page === "orders" && <OrdersPage />}
+        {route.page === "admin-restaurants" && <AdminRestaurants />}
+        {route.page === "admin-menu" && <AdminMenu id={route.id} />}
+        {route.page === "admin-drivers" && <AdminDrivers />}
+        {route.page === "admin-orders" && <AdminOrders />}
       </main>
       <footer className="border-t border-stone-200 py-5 text-center text-xs text-stone-500">
         ForkFleet is a fictional demo brand. Deliveries are dispatched by{" "}
@@ -25,6 +35,50 @@ export function App() {
         .
       </footer>
     </div>
+  );
+}
+
+/** Demo switch between ForkFleet's two front-ends. */
+function ModeBar(props: { admin: boolean }) {
+  const tab = (on: boolean) => `rounded-full px-3 py-1 font-semibold ${on ? "bg-white text-ink" : "text-stone-300 hover:text-white"}`;
+  return (
+    <div className="bg-ink text-xs">
+      <div className="mx-auto flex h-9 max-w-6xl items-center gap-2 px-5">
+        <span className="mr-2 text-stone-400">ForkFleet demo ·</span>
+        <a href="#/" className={tab(!props.admin)}>
+          Customer UI
+        </a>
+        <a href="#/admin/restaurants" className={tab(props.admin)}>
+          Admin — restaurants &amp; drivers
+        </a>
+        <span className="ml-auto text-stone-500">Deliveries by Dispatch Engine</span>
+      </div>
+    </div>
+  );
+}
+
+function AdminHeader(props: { page: string }) {
+  const link = (href: string, label: string, on: boolean) => (
+    <a href={href} className={`border-b-2 px-1 py-5 text-sm font-semibold ${on ? "border-brand text-ink" : "border-transparent text-stone-500 hover:text-ink"}`}>
+      {label}
+    </a>
+  );
+  return (
+    <header className="border-b border-stone-200 bg-white">
+      <div className="mx-auto flex max-w-6xl items-center gap-6 px-5">
+        <span className="flex items-center gap-2 py-4">
+          <Logo />
+          <span className="text-lg font-extrabold">
+            Fork<span className="text-brand">Fleet</span> <span className="font-medium text-stone-500">Admin</span>
+          </span>
+        </span>
+        <nav className="ml-4 flex gap-6">
+          {link("#/admin/restaurants", "Restaurants", props.page === "admin-restaurants" || props.page === "admin-menu")}
+          {link("#/admin/drivers", "Delivery partners", props.page === "admin-drivers")}
+          {link("#/admin/orders", "Orders", props.page === "admin-orders")}
+        </nav>
+      </div>
+    </header>
   );
 }
 
