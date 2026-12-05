@@ -155,3 +155,38 @@ func TestLostExpiryTimerIsSwept(t *testing.T) {
 		t.Fatalf("after the sweep the job should be offered to b, got %s", next.RiderID)
 	}
 }
+
+// A restarted instance must not flag the same job for support again.
+func TestSupportFlagSurvivesRestart(t *testing.T) {
+	riderPos := geo.LatLng{Lat: 12.9718, Lng: 77.6413}
+	e := setup(t, &fakeRouter{times: map[geo.LatLng]float64{riderPos: 30}}, Options{OfferTTL: time.Minute, Strategy: StrategyGreedy, RiderLostAfter: 20 * time.Millisecond, WatchEvery: time.Hour})
+	e.placeRider(t, "r", riderPos)
+	job := e.newJob(t, pickup)
+	e.respond(t, "sf-1", e.openOffer(t, job.ID), true)
+	for i, st := range []jobs.TripStage{jobs.ArrivedAtPickup, jobs.PickedUpStage} {
+		if err := e.answer.Handle(e.ctx, TripProgressed{EventID: "sf-trip-" + string(rune('a'+i)), RiderID: "r", JobID: job.ID, Stage: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.vk.Do(e.ctx, e.vk.B().Zrem().Key(location.KeySeen).Member("r").Build()).Error(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.engine.Handle(e.ctx, watchNow{}); err != nil {
+		t.Fatal(err)
+	}
+	e.engine.alerted = nil // what a restart loses
+	e.engine.lostSince = nil
+	if err := e.engine.Handle(e.ctx, watchNow{}); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := e.store.History(e.ctx, job.ID)
+	n := 0
+	for _, x := range h {
+		if strings.Contains(x.Detail, supportMarker) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("flagged %d times across a restart, want 1", n)
+	}
+}

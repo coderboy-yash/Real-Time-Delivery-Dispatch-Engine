@@ -689,6 +689,19 @@ func (s *Store) Note(ctx context.Context, jobID string, status Status, detail st
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return addHistory(ctx, tx, jobID, status, detail) })
 }
 
+// NoteOnce adds a timeline line unless the job already has one containing
+// marker — so an alert survives restarts without being repeated. It reports
+// whether the line was added.
+func (s *Store) NoteOnce(ctx context.Context, jobID string, status Status, marker, detail string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO job_history (job_id, status, detail)
+		SELECT $1, $2, $3 WHERE NOT EXISTS (
+			SELECT 1 FROM job_history WHERE job_id = $1 AND strpos(detail, $4) > 0)`, jobID, string(status), detail, marker)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // SetRoute fills in a job's road route if it has none yet.
 func (s *Store) SetRoute(ctx context.Context, jobID, polyline string, distanceM, durationS int) error {
 	_, err := s.pool.Exec(ctx, `UPDATE jobs SET route_polyline = $2, route_distance_m = $3, route_duration_s = $4

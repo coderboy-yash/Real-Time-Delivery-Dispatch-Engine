@@ -61,7 +61,8 @@ const isActive = (c: ClientSummary) => c.ridersOnline > 0 || c.jobs24h > 0;
  *  each client's own admin, not here. */
 export function ClientsPage(props: { selected: string }) {
   const list = usePoll<{ clients: ClientSummary[] }>("/api/clients", 5000);
-  const clients = list.data?.clients ?? [];
+  // Real platforms first; the sandbox (our own test fleet) last.
+  const clients = [...(list.data?.clients ?? [])].sort((a, b) => Number(a.id === "app_sandbox") - Number(b.id === "app_sandbox"));
   const active = clients.filter(isActive);
   const idle = clients.filter((c) => !isActive(c));
   const [showIdle, setShowIdle] = useState(false);

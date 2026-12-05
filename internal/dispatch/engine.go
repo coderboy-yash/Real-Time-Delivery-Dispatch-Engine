@@ -947,10 +947,18 @@ func (e *Engine) watchActive(ctx context.Context) {
 		}
 		if j.Status == jobs.PickedUp {
 			if !e.alerted[j.ID] {
+				// Once per job, ever: the flag is kept in the timeline, so
+				// a restarted instance doesn't raise it again.
+				added, err := e.store.NoteOnce(ctx, j.ID, jobs.PickedUp, supportMarker,
+					fmt.Sprintf("%s has been offline for %s with the order — %s", j.RiderID, silent.Round(time.Second), supportMarker))
+				if err != nil {
+					continue // retry on the next check
+				}
 				e.alerted[j.ID] = true
-				e.m.ridersLost.WithLabelValues("after_pickup").Inc()
-				_ = e.store.Note(ctx, j.ID, jobs.PickedUp, fmt.Sprintf("%s has been offline for %s with the order — support should contact them", j.RiderID, silent.Round(time.Second)))
-				e.event(ctx, "rider_lost", fmt.Sprintf("rider %s offline with job …%s (picked up): flagged for support", j.RiderID, short(j.ID)))
+				if added {
+					e.m.ridersLost.WithLabelValues("after_pickup").Inc()
+					e.event(ctx, "rider_lost", fmt.Sprintf("rider %s offline with job …%s (picked up): flagged for support", j.RiderID, short(j.ID)))
+				}
 			}
 			continue
 		}
@@ -967,6 +975,9 @@ func (e *Engine) watchActive(ctx context.Context) {
 		}
 	}
 }
+
+// supportMarker ends the timeline line that flags a job for support.
+const supportMarker = "support should contact them"
 
 // releaseRider takes a job back from a rider who will not do it (offline,
 // stalled) and offers it to someone else. when labels the metric.
