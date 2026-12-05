@@ -115,9 +115,31 @@ function LiveOpsDocs() {
       <P>
         Every rider online (free, offered a job, on a delivery) with the name and vehicle from their token; every live
         order with its stage, pickup and customer, the rider and a line to where they are heading; counts of free and
-        busy riders, orders still finding a rider, and orders delivered or failed in the last hour. Orders still looking
-        for a rider after 2 minutes are flagged. It refreshes every 3 seconds. The data comes from{" "}
+        busy riders, orders still finding a rider, and orders delivered or failed in the last hour. It refreshes every 3
+        seconds. Staff can filter by stage and search by order number, store, customer or rider. The data comes from{" "}
         <C>GET /v1/ops/{"{token}"}</C>, which you can also call yourself to build your own board.
+      </P>
+      <H2>Needs attention</H2>
+      <P>
+        Orders that need a person come first, marked in red on the list and the map; the browser tab shows how many
+        (e.g. <C>(2) Live ops</C>). They are judged against the engine's own estimates, so you send nothing extra:
+      </P>
+      <ul className="mb-3 list-disc space-y-1 pl-5 text-[13px] text-neutral-400">
+        <li>
+          <C>no_rider</C>: no rider has taken it for 2 minutes
+        </li>
+        <li>
+          <C>late_to_pickup</C>: the rider is 5+ minutes past their pickup ETA
+        </li>
+        <li>
+          <C>long_wait_pickup</C>: the rider has waited 10+ minutes at the pickup (is the order ready?)
+        </li>
+        <li>
+          <C>late_to_customer</C>: 5+ minutes over the road time from pickup to customer
+        </li>
+      </ul>
+      <P>
+        Each order in <C>GET /v1/ops/{"{token}"}</C> carries <C>alert</C> and <C>alertS</C> (how far over, in seconds).
       </P>
       <P>
         Names on the board are what you send with each job: <C>pickup.name</C> (restaurant or store),{" "}

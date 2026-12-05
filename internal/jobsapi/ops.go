@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/tracking"
 )
 
@@ -20,7 +21,7 @@ import (
 // OpsView is what the hosted ops map shows.
 type OpsView struct {
 	Riders    []AgentView `json:"riders"`
-	Orders    []OpsOrder  `json:"orders"` // live ones, newest first
+	Orders    []OpsOrder  `json:"orders"` // live ones: needing attention first, then newest
 	Counts    OpsCounts   `json:"counts"`
 	ExpiresAt time.Time   `json:"expiresAt"`
 }
@@ -35,12 +36,65 @@ type OpsOrder struct {
 	AgentID    string       `json:"agentId,omitempty"` // the platform's own driver ID
 	PickupEtaS int          `json:"pickupEtaS,omitempty"`
 	CreatedAt  time.Time    `json:"createdAt"`
+	StageSince time.Time    `json:"stageSince"`       // when the order entered its current stage
+	Alert      string       `json:"alert,omitempty"`  // why staff should look at it (see opsAlert)
+	AlertS     int          `json:"alertS,omitempty"` // how far past the expected time, seconds
+}
+
+// Alerts on the ops board: orders that need a person to look at them.
+const (
+	AlertNoRider     = "no_rider"         // still finding a rider
+	AlertLatePickup  = "late_to_pickup"   // rider slower to the pickup than estimated
+	AlertLongWait    = "long_wait_pickup" // rider waiting at the pickup (order not ready?)
+	AlertLateToDrop  = "late_to_customer" // on the way to the customer, slower than the road time
+	alertNoRiderS    = 2 * 60
+	alertLateS       = 5 * 60 // over the engine's own estimate
+	alertLongWaitS   = 10 * 60
+	defaultToDropEst = 15 * 60 // when the road route is unknown
+)
+
+// opsAlert says whether a live order needs attention, and by how much it is
+// over: measured against the engine's own estimates (pickup ETA at
+// assignment, road time pickup -> customer), so it needs nothing from the
+// platform.
+func opsAlert(j jobs.Job, stage string, now time.Time) (alert string, overS int) {
+	over := func(since time.Time, expectedS, graceS int) int {
+		return int(now.Sub(since).Seconds()) - expectedS - graceS
+	}
+	switch stage {
+	case StageSearching:
+		if o := over(j.CreatedAt, 0, alertNoRiderS); o >= 0 {
+			return AlertNoRider, int(now.Sub(j.CreatedAt).Seconds())
+		}
+	case StageToPickup:
+		if j.AssignedAt != nil {
+			if o := over(*j.AssignedAt, j.PickupETAS, alertLateS); o >= 0 {
+				return AlertLatePickup, o + alertLateS
+			}
+		}
+	case StageAtPickup:
+		if o := over(j.UpdatedAt, 0, alertLongWaitS); o >= 0 {
+			return AlertLongWait, int(now.Sub(j.UpdatedAt).Seconds())
+		}
+	case StageToDrop:
+		if j.PickedUpAt != nil {
+			est := j.RouteDurationS
+			if est == 0 {
+				est = defaultToDropEst
+			}
+			if o := over(*j.PickedUpAt, est, alertLateS); o >= 0 {
+				return AlertLateToDrop, o + alertLateS
+			}
+		}
+	}
+	return "", 0
 }
 
 // OpsCounts summarise the board.
 type OpsCounts struct {
 	RidersFree        int `json:"ridersFree"`
 	RidersBusy        int `json:"ridersBusy"` // offered or on a job
+	NeedsAttention    int `json:"needsAttention"`
 	FindingRider      int `json:"findingRider"`
 	OnTheWay          int `json:"onTheWay"` // to pickup, at pickup or to drop
 	DeliveredLastHour int `json:"deliveredLastHour"`
@@ -108,7 +162,8 @@ func (a *API) ops(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	hourAgo := time.Now().Add(-time.Hour)
+	now := time.Now()
+	hourAgo := now.Add(-time.Hour)
 	recent, err := a.store.RecentJobs(ctx, app, hourAgo, 500)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load orders")
@@ -133,14 +188,31 @@ func (a *API) ops(w http.ResponseWriter, r *http.Request) {
 			view.Counts.OnTheWay++
 		}
 		o := OpsOrder{
-			ID: j.ID, Stage: stage, Ref: j.DropRef, PickupEtaS: j.PickupETAS, CreatedAt: j.CreatedAt,
+			ID: j.ID, Stage: stage, Ref: j.DropRef, PickupEtaS: j.PickupETAS, CreatedAt: j.CreatedAt, StageSince: j.UpdatedAt,
 			Pickup: TrackingStop{Name: j.PickupName, Location: Point{j.Pickup.Lat, j.Pickup.Lng}},
 			Drop:   TrackingStop{Name: j.DropName, Location: Point{j.Drop.Lat, j.Drop.Lng}},
+		}
+		if stage == StageSearching {
+			o.StageSince = j.CreatedAt // what matters is how long the customer has waited
 		}
 		if j.RiderID != "" {
 			o.AgentID = agents.AgentIDOf(app, j.RiderID)
 		}
+		if o.Alert, o.AlertS = opsAlert(j, stage, now); o.Alert != "" {
+			view.Counts.NeedsAttention++
+		}
 		view.Orders = append(view.Orders, o)
 	}
+	// Problems first (longest over first), then newest.
+	sort.SliceStable(view.Orders, func(i, k int) bool {
+		a, b := view.Orders[i], view.Orders[k]
+		if (a.Alert != "") != (b.Alert != "") {
+			return a.Alert != ""
+		}
+		if a.Alert != "" && a.AlertS != b.AlertS {
+			return a.AlertS > b.AlertS
+		}
+		return a.CreatedAt.After(b.CreatedAt)
+	})
 	writeJSON(w, http.StatusOK, view)
 }

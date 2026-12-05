@@ -16,12 +16,29 @@ type Order = {
   agentId?: string;
   pickupEtaS?: number;
   createdAt: string;
+  stageSince: string;
+  alert?: Alert;
+  alertS?: number;
 };
-type Counts = { ridersFree: number; ridersBusy: number; findingRider: number; onTheWay: number; deliveredLastHour: number; failedLastHour: number };
+type Alert = "no_rider" | "late_to_pickup" | "long_wait_pickup" | "late_to_customer";
+type Counts = { ridersFree: number; ridersBusy: number; needsAttention: number; findingRider: number; onTheWay: number; deliveredLastHour: number; failedLastHour: number };
 type Ops = { riders: Rider[]; orders: Order[]; counts: Counts; expiresAt: string };
 
 const POLL_MS = 3000;
-const SLOW_SEARCH_S = 120; // flag orders still looking for a rider after this
+const ALERT_TEXT: Record<Alert, (min: number) => string> = {
+  no_rider: (m) => `No rider for ${m} min`,
+  late_to_pickup: (m) => `${m} min late to pickup`,
+  long_wait_pickup: (m) => `Waiting at pickup ${m} min — order ready?`,
+  late_to_customer: (m) => `${m} min late to customer`,
+};
+const FILTERS: { id: "all" | "attention" | Stage; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "attention", label: "Needs attention" },
+  { id: "searching", label: "Finding rider" },
+  { id: "to_pickup", label: "To pickup" },
+  { id: "at_pickup", label: "At pickup" },
+  { id: "to_drop", label: "To customer" },
+];
 
 const STAGE: Record<Stage, { label: string; tone: string }> = {
   searching: { label: "Finding rider", tone: "bg-amber-100 text-amber-800" },
@@ -46,6 +63,8 @@ export function OpsPage() {
   const [data, setData] = useState<Ops | null>(null);
   const [error, setError] = useState<string | null>(token ? null : "No ops link.");
   const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [query, setQuery] = useState("");
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -78,6 +97,20 @@ export function OpsPage() {
   }, [token]);
 
   const riders = new Map((data?.riders ?? []).map((r) => [r.id, r]));
+  const attention = data?.counts.needsAttention ?? 0;
+  // The tab says how many orders need someone, even when it's in the background.
+  useEffect(() => {
+    document.title = attention > 0 ? `(${attention}) Live ops` : "Live ops";
+  }, [attention]);
+  const q = query.trim().toLowerCase();
+  const orders = (data?.orders ?? []).filter((o) => {
+    if (filter === "attention" ? !o.alert : filter !== "all" && o.stage !== filter) return false;
+    if (!q) return true;
+    const r = o.agentId ? riders.get(o.agentId) : undefined;
+    return [o.ref, o.id, o.pickup.name, o.drop.name, o.agentId, r?.name].some((x) => x?.toLowerCase().includes(q));
+  });
+  const countOf = (id: (typeof FILTERS)[number]["id"]) =>
+    id === "all" ? (data?.orders.length ?? 0) : id === "attention" ? attention : (data?.orders.filter((o) => o.stage === id).length ?? 0);
   const c = data?.counts;
 
   return (
@@ -96,20 +129,42 @@ export function OpsPage() {
           <Stat label="Delivered · 1 h" value={c?.deliveredLastHour} />
           <Stat label="Failed · 1 h" value={c?.failedLastHour} warn={!!c && c.failedLastHour > 0} />
         </div>
-        <div className="flex items-center justify-between px-4 pt-3 pb-2">
-          <h2 className="text-[13px] font-semibold">Live orders</h2>
-          <span className="text-[12px] text-neutral-500">{data ? data.orders.length : "…"}</span>
+        <div className="space-y-2 px-3 pt-3 pb-2">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search order no., store, customer or rider"
+            className="w-full rounded-lg border border-neutral-200 px-3 py-1.5 text-[13px] outline-none focus:border-neutral-400"
+          />
+          <div className="flex flex-wrap gap-1">
+            {FILTERS.map((f) => {
+              const n = countOf(f.id);
+              const on = filter === f.id;
+              const alarm = f.id === "attention" && n > 0;
+              return (
+                <button
+                  key={f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={`rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${
+                    on ? "border-neutral-900 bg-neutral-900 text-white" : alarm ? "border-red-300 bg-red-50 text-red-700" : "border-neutral-200 text-neutral-600 hover:bg-neutral-50"
+                  }`}
+                >
+                  {f.label} {n}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {data?.orders.map((o) => {
+          {orders.map((o) => {
             const age = Math.max(0, Math.round((now - Date.parse(o.createdAt)) / 1000));
             const rider = o.agentId ? riders.get(o.agentId) : undefined;
-            const slow = o.stage === "searching" && age > SLOW_SEARCH_S;
+            const slow = !!o.alert;
             return (
               <li key={o.id}>
                 <button
                   onClick={() => setSelected(o.id === selected ? null : o.id)}
-                  className={`w-full rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-neutral-50 ${o.id === selected ? "bg-neutral-100" : ""}`}
+                  className={`w-full rounded-lg border-l-[3px] px-2.5 py-2 text-left text-[13px] hover:bg-neutral-50 ${o.alert ? "border-red-500" : "border-transparent"} ${o.id === selected ? "bg-neutral-100" : ""}`}
                 >
                   <div className="flex items-center gap-2">
                     <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${STAGE[o.stage].tone}`}>{STAGE[o.stage].label}</span>
@@ -120,13 +175,20 @@ export function OpsPage() {
                     {o.pickup.name ?? "Pickup"} <span className="text-neutral-400">→</span> {o.drop.name ?? "Customer"}
                   </div>
                   <div className="mt-0.5 text-[12px] text-neutral-500">
-                    {rider ? `${rider.name ?? rider.id} · ${rider.vehicle ?? "rider"}` : o.agentId ? o.agentId : slow ? "No free rider nearby yet" : "Looking for a rider…"}
+                    {rider ? `${rider.name ?? rider.id} · ${rider.vehicle ?? "rider"}` : o.agentId ? o.agentId : "Looking for a rider…"}
                   </div>
+                  {o.alert && (
+                    <div className="mt-1 text-[12px] font-semibold text-red-600">{ALERT_TEXT[o.alert](Math.max(1, Math.round((o.alertS ?? 0) / 60)))}</div>
+                  )}
                 </button>
               </li>
             );
           })}
-          {data && data.orders.length === 0 && <li className="px-2.5 py-6 text-center text-[13px] text-neutral-500">No live orders right now.</li>}
+          {data && orders.length === 0 && (
+            <li className="px-2.5 py-6 text-center text-[13px] text-neutral-500">
+              {data.orders.length === 0 ? "No live orders right now." : filter === "attention" && !q ? "Nothing needs attention." : "No orders match."}
+            </li>
+          )}
         </ol>
         <div className="border-t border-neutral-200 px-4 py-2 text-[11px] text-neutral-400">
           Live from Dispatch Engine · updates every {POLL_MS / 1000} s
@@ -208,7 +270,7 @@ function OpsMap(props: { data: Ops | null; accent: string; selected: string | nu
         paint: {
           "circle-radius": ["case", ["get", "selected"], 8, 5.5],
           "circle-color": ["case", ["==", ["get", "kind"], "pickup"], "#ffffff", "#171717"],
-          "circle-stroke-color": ["case", ["==", ["get", "kind"], "pickup"], "#171717", "#ffffff"],
+          "circle-stroke-color": ["case", ["==", ["get", "alert"], true], "#dc2626", ["==", ["get", "kind"], "pickup"], "#171717", "#ffffff"],
           "circle-stroke-width": 2.5,
           "circle-opacity": ["case", ["get", "dim"], 0.3, 1],
           "circle-stroke-opacity": ["case", ["get", "dim"], 0.3, 1],
@@ -309,8 +371,8 @@ function draw(map: MapLibreMap, p: { data: Ops | null; selected: string | null }
   for (const o of d.orders) {
     const selected = o.id === p.selected;
     const dim = p.selected != null && !selected;
-    stops.push(pt(o.pickup.location, { kind: "pickup", order: o.id, selected, dim }));
-    stops.push(pt(o.drop.location, { kind: "drop", order: o.id, selected, dim }));
+    stops.push(pt(o.pickup.location, { kind: "pickup", order: o.id, selected, dim, alert: !!o.alert }));
+    stops.push(pt(o.drop.location, { kind: "drop", order: o.id, selected, dim, alert: !!o.alert }));
     const from = o.agentId ? pos.get(o.agentId) : undefined;
     const to = o.stage === "to_drop" ? o.drop.location : o.pickup.location;
     if (from) links.push(line([from, to], { selected, dim }));
