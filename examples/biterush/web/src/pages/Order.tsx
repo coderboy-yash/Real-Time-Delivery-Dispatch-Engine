@@ -48,11 +48,11 @@ export function OrderPage(props: { id: string }) {
           Order #{order.id} · {order.restaurant.name}, {order.restaurant.area}
         </p>
         {/* Everything inside this element is rendered by Dispatch Engine. */}
-        <dispatch-tracking token={order.trackingToken} accent="dc2626" style={{ height: 620, display: "block" }} className="rounded-2xl border border-stone-200 shadow-sm" />
+        <dispatch-tracking token={order.trackingToken} accent="dc2626" style={{ height: 620, display: "block" }} className="rounded-2xl border border-amber-200 shadow-sm" />
       </div>
 
       <aside className="h-fit space-y-4 lg:sticky lg:top-24">
-        <div className="rounded-2xl border border-stone-200 bg-white p-5">
+        <div className="rounded-2xl border border-amber-200 bg-white p-5">
           <h2 className="font-bold">Order summary</h2>
           <ul className="mt-3 space-y-2 text-sm">
             {order.lines.map((l) => (
@@ -80,7 +80,7 @@ export function OrderPage(props: { id: string }) {
             </div>
           </div>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-5 text-sm">
+        <div className="rounded-2xl border border-amber-200 bg-white p-5 text-sm">
           <div className="text-xs font-semibold tracking-wide text-stone-500 uppercase">Delivering to</div>
           <div className="font-semibold">{order.address.label}</div>
           <div className="text-stone-500">{order.address.text}</div>

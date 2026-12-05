@@ -27,7 +27,7 @@ export function App() {
         {route.page === "admin-drivers" && <AdminDrivers />}
         {route.page === "admin-orders" && <AdminOrders />}
       </main>
-      <footer className="border-t border-stone-200 py-5 text-center text-xs text-stone-500">
+      <footer className="border-t border-amber-200 bg-sun/40 py-5 text-center text-xs text-stone-600">
         BiteRush is a fictional demo brand. Deliveries are dispatched by{" "}
         <a href="http://localhost:5173/#/docs" className="font-medium text-stone-700 underline underline-offset-2">
           Dispatch Engine
@@ -59,17 +59,17 @@ function ModeBar(props: { admin: boolean }) {
 
 function AdminHeader(props: { page: string }) {
   const link = (href: string, label: string, on: boolean) => (
-    <a href={href} className={`border-b-2 px-1 py-5 text-sm font-semibold ${on ? "border-brand text-ink" : "border-transparent text-stone-500 hover:text-ink"}`}>
+    <a href={href} className={`border-b-[3px] px-1 py-5 text-sm font-semibold ${on ? "border-sun text-white" : "border-transparent text-red-100 hover:text-white"}`}>
       {label}
     </a>
   );
   return (
-    <header className="border-b border-stone-200 bg-white">
+    <header className="bg-brand text-white shadow-sm">
       <div className="mx-auto flex max-w-6xl items-center gap-6 px-5">
         <span className="flex items-center gap-2 py-4">
-          <Logo />
+          <Logo onRed />
           <span className="text-lg font-extrabold">
-            Bite<span className="text-brand">Rush</span> <span className="font-medium text-stone-500">Admin</span>
+            Bite<span className="text-sun">Rush</span> <span className="font-medium text-red-100">Admin</span>
           </span>
         </span>
         <nav className="ml-4 flex gap-6">
@@ -86,25 +86,25 @@ function Header() {
   const s = useStore();
   const items = s.cart.lines.reduce((n, l) => n + l.qty, 0);
   return (
-    <header className="sticky top-0 z-20 border-b border-stone-200 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-20 bg-brand text-white shadow-sm">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5">
         <a href="#/" className="flex items-center gap-2">
-          <Logo />
+          <Logo onRed />
           <span className="text-xl font-extrabold tracking-tight">
-            Bite<span className="text-brand">Rush</span>
+            Bite<span className="text-sun">Rush</span>
           </span>
         </a>
         <AddressPicker />
         <nav className="ml-auto flex items-center gap-5 text-sm font-medium">
-          <a href="#/orders" className="text-stone-600 hover:text-ink">
+          <a href="#/orders" className="text-red-50 hover:text-white">
             Orders
           </a>
           <a
             href={s.cart.restaurant ? `#/r/${s.cart.restaurant.id}` : "#/"}
-            className="flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-white hover:bg-stone-800"
+            className="flex items-center gap-2 rounded-full bg-sun px-4 py-2 font-bold text-ink hover:bg-yellow-300"
           >
             Cart
-            <span className="rounded-full bg-white px-1.5 text-xs font-bold text-ink">{items}</span>
+            <span className="rounded-full bg-ink px-1.5 text-xs font-bold text-white">{items}</span>
           </a>
         </nav>
       </div>
@@ -119,14 +119,14 @@ function AddressPicker() {
   return (
     <div className="relative">
       <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-2 text-left text-sm">
-        <span className="text-brand">●</span>
+        <span className="text-sun">●</span>
         <span>
-          <span className="font-semibold">{a.label}</span> <span className="text-stone-500">{a.text}</span>
+          <span className="font-semibold">{a.label}</span> <span className="text-red-100">{a.text}</span>
         </span>
-        <span className="text-stone-400">▾</span>
+        <span className="text-red-200">▾</span>
       </button>
       {open && (
-        <div className="absolute top-9 left-0 w-80 rounded-xl border border-stone-200 bg-white p-2 shadow-xl">
+        <div className="absolute top-9 left-0 w-80 rounded-xl border border-amber-200 bg-white p-2 text-ink shadow-xl">
           <div className="px-2 py-1 text-xs font-semibold tracking-wide text-stone-500 uppercase">Deliver to</div>
           {ADDRESSES.map((x) => (
             <button
@@ -147,8 +147,10 @@ function AddressPicker() {
   );
 }
 
-function Logo() {
+function Logo(props: { onRed?: boolean }) {
   const id = useId();
+  // On the red header: a yellow tile with a red bun; elsewhere the reverse.
+  const [tile, bun] = props.onRed ? ["#facc15", "#dc2626"] : ["#dc2626", "#facc15"];
   return (
     <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden>
       <defs>
@@ -158,9 +160,9 @@ function Logo() {
           <circle cx="26.5" cy="14.8" r="2.6" fill="#000" />
         </mask>
       </defs>
-      <rect width="32" height="32" rx="9" fill="#dc2626" />
-      <circle cx="18.5" cy="17" r="8.5" fill="#facc15" mask={`url(#${id})`} />
-      <path d="M4 13h5M3 17h6M4 21h5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <rect width="32" height="32" rx="9" fill={tile} />
+      <circle cx="18.5" cy="17" r="8.5" fill={bun} mask={`url(#${id})`} />
+      <path d="M4 13h5M3 17h6M4 21h5" stroke={props.onRed ? "#7f1d1d" : "#fff"} strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

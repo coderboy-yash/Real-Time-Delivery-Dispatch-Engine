@@ -51,7 +51,7 @@ export function AdminDrivers() {
           ["On delivery", count("on_job") + count("offered")],
           ["Total drivers", drivers.length],
         ].map(([k, v]) => (
-          <div key={k} className="rounded-2xl border border-stone-200 bg-white px-4 py-3">
+          <div key={k} className="rounded-2xl border border-amber-200 bg-white px-4 py-3">
             <div className="text-xs font-medium text-stone-500">{k}</div>
             <div className="text-2xl font-extrabold">{v}</div>
           </div>

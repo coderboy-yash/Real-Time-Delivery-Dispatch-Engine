@@ -70,7 +70,7 @@ export function Home() {
             <a
               key={r.id}
               href={far ? undefined : `#/r/${r.id}`}
-              className={`group overflow-hidden rounded-2xl border border-stone-200 bg-white transition ${far ? "opacity-50" : "hover:-translate-y-0.5 hover:shadow-lg"}`}
+              className={`group overflow-hidden rounded-2xl border border-amber-200 bg-white transition ${far ? "opacity-50" : "hover:-translate-y-0.5 hover:shadow-lg"}`}
             >
               <Art r={r} className="h-36" />
               <div className="p-3.5">

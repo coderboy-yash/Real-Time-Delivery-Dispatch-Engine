@@ -22,7 +22,7 @@ export function RestaurantPage(props: { id: string }) {
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_360px]">
       <div>
-        <div className="flex overflow-hidden rounded-2xl border border-stone-200 bg-white">
+        <div className="flex overflow-hidden rounded-2xl border border-amber-200 bg-white">
           <Art r={r} className="w-44 shrink-0" big />
           <div className="p-5">
             <h1 className="text-2xl font-extrabold">{r.name}</h1>
@@ -47,7 +47,7 @@ export function RestaurantPage(props: { id: string }) {
           return (
             <section key={sec.section} className="mt-6">
               <h2 className="mb-2 text-lg font-bold">{sec.section}</h2>
-              <div className="divide-y divide-stone-200 rounded-2xl border border-stone-200 bg-white">
+              <div className="divide-y divide-stone-200 rounded-2xl border border-amber-200 bg-white">
                 {items.map((item) => (
                   <ItemRow key={item.id} r={r} item={item} qty={s.cart.restaurant?.id === r.id ? (s.cart.lines.find((l) => l.item.id === item.id)?.qty ?? 0) : 0} />
                 ))}
@@ -133,7 +133,7 @@ function CartPanel(props: { r: Restaurant; far: boolean; distance: number }) {
   };
 
   return (
-    <aside className="h-fit rounded-2xl border border-stone-200 bg-white p-5 lg:sticky lg:top-24">
+    <aside className="h-fit rounded-2xl border border-amber-200 bg-white p-5 lg:sticky lg:top-24">
       <h2 className="text-lg font-bold">Your order</h2>
       {lines.length === 0 ? (
         <p className="mt-3 text-sm text-stone-500">Your cart is empty. Add something tasty from the menu.</p>
@@ -155,7 +155,7 @@ function CartPanel(props: { r: Restaurant; far: boolean; distance: number }) {
             <Row k={`Delivery fee · ${(props.distance / 1000).toFixed(1)} km`} v={rupees(deliveryFee)} />
             <Row k="Platform fee" v={rupees(5)} />
             <Row k="GST (5%)" v={rupees(taxes)} />
-            <div className="flex justify-between border-t border-stone-200 pt-2 text-base font-bold text-ink">
+            <div className="flex justify-between border-t border-amber-200 pt-2 text-base font-bold text-ink">
               <span>To pay</span>
               <span>{rupees(total)}</span>
             </div>

@@ -16,7 +16,7 @@ export const input =
 
 export function Card(props: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-2xl border border-stone-200 bg-white ${props.className ?? ""}`}>
+    <section className={`rounded-2xl border border-amber-200 bg-white ${props.className ?? ""}`}>
       {(props.title || props.action) && (
         <header className="flex items-center justify-between border-b border-stone-100 px-5 py-3">
           <h2 className="font-bold">{props.title}</h2>

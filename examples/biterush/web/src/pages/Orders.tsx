@@ -29,7 +29,7 @@ export function OrdersPage() {
       {orders.length === 0 && <p className="text-stone-500">No orders yet.</p>}
       <div className="space-y-3">
         {orders.map((o) => (
-          <a key={o.id} href={`#/order/${o.id}`} className="flex items-center gap-4 rounded-2xl border border-stone-200 bg-white p-4 hover:shadow-md">
+          <a key={o.id} href={`#/order/${o.id}`} className="flex items-center gap-4 rounded-2xl border border-amber-200 bg-white p-4 hover:shadow-md">
             <div className="flex-1">
               <div className="font-bold">{o.restaurant.name}</div>
               <div className="text-sm text-stone-500">
