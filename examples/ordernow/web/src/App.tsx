@@ -9,6 +9,7 @@ import { CategoryPage } from "./pages/Category";
 import { SearchPage } from "./pages/Search";
 import { OrderPage, OrdersPage } from "./pages/Order";
 import { CreditsPage } from "./pages/Credits";
+import { AdminLive } from "./pages/AdminLive";
 
 export function Wrap(props: { children: ReactNode; className?: string }) {
   return <div className={`mx-auto w-full max-w-[1280px] px-4 sm:px-6 ${props.className ?? ""}`}>{props.children}</div>;
@@ -18,6 +19,7 @@ export function App() {
   const route = useRoute();
   const catalog = useCatalogLoader();
   const [pickAddress, setPickAddress] = useState(false);
+  if (route.page === "admin-live") return <AdminLive />;
   return (
     <CatalogContext.Provider value={catalog}>
       <div className="flex min-h-screen flex-col">
@@ -34,7 +36,10 @@ export function App() {
           <Wrap className="flex flex-wrap items-center gap-x-6 gap-y-2 py-6 text-[13px] text-stone-500">
             <span className="font-extrabold text-ink">OrderNow</span>
             <span>A fictional 10-minute grocery app. Every order is dispatched and tracked by Dispatch Engine.</span>
-            <a href="#/credits" className="ml-auto hover:text-ink">
+            <a href="#/admin" className="ml-auto hover:text-ink">
+              Admin · Live ops
+            </a>
+            <a href="#/credits" className="hover:text-ink">
               Photo credits
             </a>
             <a href="http://localhost:5173/#/docs/quotes" className="hover:text-ink">

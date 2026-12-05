@@ -252,7 +252,7 @@ async function placeOrder(body) {
   // The integration: deliver from our restaurant to our customer...
   const job = await dispatch.createJob({
     pickup: { lat: r.location.lat, lng: r.location.lng, name: r.name, ref: r.id },
-    drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer" },
+    drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer", ref: id },
     orderId: id,
   });
   // ...and let the customer watch it. A job exists now: never lose the order
@@ -380,7 +380,15 @@ async function setShift(id, onShift) {
 
 // ---- Router -------------------------------------------------------------------------------
 
+// Live ops: the engine hosts the map; we only hand our admin a fresh link.
+let opsLink = null;
+async function liveOpsLink() {
+  if (!opsLink || Date.parse(opsLink.expiresAt) - Date.now() < 60 * 60 * 1000) opsLink = await dispatch.createOpsLink();
+  return { url: opsLink.url, expiresAt: opsLink.expiresAt };
+}
+
 const routes = [
+  ["GET", /^\/api\/admin\/live$/, () => liveOpsLink()],
   // Customer UI
   ["GET", /^\/api\/restaurants$/, () => ({ restaurants: db.restaurants.filter((r) => r.open).map((r) => publicRestaurant(r, false)) })],
   ["GET", /^\/api\/restaurants\/([\w-]+)$/, (m) => {

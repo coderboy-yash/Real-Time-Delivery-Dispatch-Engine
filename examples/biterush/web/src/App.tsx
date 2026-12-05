@@ -11,6 +11,7 @@ import { AdminRestaurants } from "./pages/admin/Restaurants";
 import { AdminMenu } from "./pages/admin/Menu";
 import { AdminDrivers } from "./pages/admin/Drivers";
 import { AdminOrders } from "./pages/admin/Orders";
+import { AdminLive } from "./pages/admin/Live";
 
 /** Page content width; bands (header, hero, footer) run edge to edge. */
 export function Wrap(props: { children: ReactNode; className?: string }) {
@@ -37,6 +38,7 @@ export function App() {
             {route.page === "admin-menu" && <AdminMenu id={route.id} />}
             {route.page === "admin-drivers" && <AdminDrivers />}
             {route.page === "admin-orders" && <AdminOrders />}
+            {route.page === "admin-live" && <AdminLive />}
           </Wrap>
         )}
       </main>
@@ -117,6 +119,7 @@ function AdminHeader(props: { page: string }) {
           {link("#/admin/restaurants", "Restaurants", props.page === "admin-restaurants" || props.page === "admin-menu")}
           {link("#/admin/drivers", "Delivery partners", props.page === "admin-drivers")}
           {link("#/admin/orders", "Orders", props.page === "admin-orders")}
+          {link("#/admin/live", "Live ops", props.page === "admin-live")}
         </nav>
       </Wrap>
     </header>

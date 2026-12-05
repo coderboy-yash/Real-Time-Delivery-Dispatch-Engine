@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export type Route = { page: "home" } | { page: "category"; id: string } | { page: "search"; q: string } | { page: "order"; id: string } | { page: "orders" } | { page: "credits" };
+export type Route = { page: "home" } | { page: "category"; id: string } | { page: "search"; q: string } | { page: "order"; id: string } | { page: "orders" } | { page: "credits" } | { page: "admin-live" };
 
 function parse(): Route {
   const [path, query] = window.location.hash.replace(/^#\/?/, "").split("?");
@@ -10,6 +10,7 @@ function parse(): Route {
   if (a === "order" && b) return { page: "order", id: b };
   if (a === "orders") return { page: "orders" };
   if (a === "credits") return { page: "credits" };
+  if (a === "admin") return { page: "admin-live" };
   return { page: "home" };
 }
 

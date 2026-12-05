@@ -96,4 +96,10 @@ export class Dispatch {
   createTrackingLink(jobId) {
     return this.#call("POST", `/v1/jobs/${jobId}/tracking`, {});
   }
+
+  /** A read-only link to the engine's live ops map of all our riders and
+   *  orders, for our staff admin (valid ~12 h). */
+  createOpsLink() {
+    return this.#call("POST", "/v1/ops/link", {});
+  }
 }

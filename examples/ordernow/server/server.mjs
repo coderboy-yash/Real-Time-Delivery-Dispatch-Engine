@@ -256,8 +256,8 @@ async function placeOrder(body) {
   let job;
   try {
     job = await dispatch.createJob({
-      pickup: { lat: store.location.lat, lng: store.location.lng, name: "OrderNow", ref: store.id },
-      drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer" },
+      pickup: { lat: store.location.lat, lng: store.location.lng, name: `${store.area} store`, ref: store.id },
+      drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer", ref: id },
       orderId: id,
     });
   } catch (e) {
@@ -288,7 +288,15 @@ async function view(o) {
   return { ...rest, deliveryStatus: status };
 }
 
+// Live ops: the engine hosts the map; we only hand our admin a fresh link.
+let opsLink = null;
+async function liveOpsLink() {
+  if (!opsLink || Date.parse(opsLink.expiresAt) - Date.now() < 60 * 60 * 1000) opsLink = await dispatch.createOpsLink();
+  return { url: opsLink.url, expiresAt: opsLink.expiresAt };
+}
+
 const routes = [
+  ["GET", /^\/api\/admin\/live$/, () => liveOpsLink()],
   ["GET", /^\/api\/catalog$/, async (_m, _b, url) => catalogFor(point(url))],
   ["POST", /^\/api\/orders$/, async (_m, b) => [201, await placeOrder(b)]],
   ["GET", /^\/api\/orders\/(ON[A-Z0-9]+)$/, async (m) => view(orderOr404(m[1]))],

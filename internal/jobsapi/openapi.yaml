@@ -227,6 +227,50 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
 
+  /v1/ops/link:
+    post:
+      summary: Link to the live ops map of all your riders and orders
+      operationId: issueOpsLink
+      description: |
+        For your staff admin: a read-only, 12-hour link to the hosted live
+        ops map (ops.html), showing only your app's riders and live orders.
+        Embed `url` in an iframe; add `?accent=<hex>` for your brand colour.
+      responses:
+        "200":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string, example: "ot_…" }
+                  url: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /v1/ops/{token}:
+    get:
+      summary: Your live board — riders, live orders, counts (ops token)
+      operationId: getOps
+      description: |
+        No API key: the ops token is the credential and covers one app. Riders
+        online with state, name, vehicle and position; live orders with stage,
+        pickup, drop and rider; counts for the last hour. Poll every few seconds.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The board.
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+
   /v1/agents/{id}/token:
     post:
       summary: Login token for one of your drivers

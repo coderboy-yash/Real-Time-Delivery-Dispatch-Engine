@@ -1,6 +1,7 @@
 package jobsapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -167,7 +168,11 @@ func (a *API) getAgent(w http.ResponseWriter, r *http.Request) {
 
 // agentViews builds the live view of the given rider IDs of the caller's app.
 func (a *API) agentViews(r *http.Request, riderIDs []string) ([]AgentView, error) {
-	ctx, app := r.Context(), callerOf(r).App.ID
+	return a.agentViewsFor(r.Context(), callerOf(r).App.ID, riderIDs)
+}
+
+// agentViewsFor builds the live view of the given rider IDs of an app.
+func (a *API) agentViewsFor(ctx context.Context, app string, riderIDs []string) ([]AgentView, error) {
 	pos, err := a.locations.Positions(ctx, app, riderIDs)
 	if err != nil {
 		return nil, err

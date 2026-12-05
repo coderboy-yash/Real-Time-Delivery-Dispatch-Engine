@@ -10,7 +10,8 @@ export type Route =
   | { page: "admin-restaurants" }
   | { page: "admin-menu"; id: string }
   | { page: "admin-drivers" }
-  | { page: "admin-orders" };
+  | { page: "admin-orders" }
+  | { page: "admin-live" };
 
 function parse(): Route {
   const [a, b, c] = window.location.hash.replace(/^#\/?/, "").split("?")[0]!.split("/");
@@ -23,6 +24,7 @@ function parse(): Route {
     if (b === "restaurants" && c) return { page: "admin-menu", id: c };
     if (b === "drivers") return { page: "admin-drivers" };
     if (b === "orders") return { page: "admin-orders" };
+    if (b === "live") return { page: "admin-live" };
     return { page: "admin-restaurants" };
   }
   return { page: "home" };

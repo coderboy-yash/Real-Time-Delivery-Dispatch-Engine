@@ -75,6 +75,7 @@ type API struct {
 	riders         *dispatch.Riders   // live agent states
 	trackingSecret []byte
 	trackingPage   string // hosted tracking page; the token goes after "#"
+	opsPage        string // hosted live ops map; the token goes after "#"
 	legs           legCache
 	quoteLegs      ttlCache[pickupLeg]
 	routeSlots     chan struct{} // bounds background route fills
@@ -94,6 +95,7 @@ type Options struct {
 	Riders         *dispatch.Riders   // live agent states (optional)
 	TrackingSecret []byte             // signs customer tracking links (default: dev-only secret)
 	TrackingPage   string             // hosted tracking page URL (default http://localhost:5173/track.html)
+	OpsPage        string             // hosted live ops map URL (default: ops.html next to the tracking page)
 	Matrix         Matrixer           // road times for /v1/quotes (Valhalla); optional
 	Limiter        *ratelimit.Limiter // per-key rate limit; nil disables it
 	AllowSignup    bool               // open sign-up (local sandbox only)
@@ -110,7 +112,10 @@ func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API 
 	if opts.TrackingPage == "" {
 		opts.TrackingPage = "http://localhost:5173/track.html"
 	}
-	return &API{trackingSecret: opts.TrackingSecret, trackingPage: opts.TrackingPage, store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
+	if opts.OpsPage == "" {
+		opts.OpsPage = strings.TrimSuffix(opts.TrackingPage, "track.html") + "ops.html"
+	}
+	return &API{trackingSecret: opts.TrackingSecret, trackingPage: opts.TrackingPage, opsPage: opts.OpsPage, store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
 		agents: opts.Agents, agentSecret: opts.AgentSecret, locations: opts.Locations, riders: opts.Riders,
 		router: router, matrix: opts.Matrix, log: log, area: geo.Bengaluru, routeSlots: make(chan struct{}, fillRouteSlots)}
 }
@@ -130,6 +135,7 @@ func (a *API) Handler() http.Handler {
 	}
 	a.trackingRoutes(mux)
 	a.quoteRoutes(mux)
+	a.opsRoutes(mux)
 	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		_, _ = w.Write(OpenAPISpec)

@@ -1,0 +1,56 @@
+package jobsapi
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// A platform's staff open the live ops map from their admin: it shows that
+// platform's live orders, never another's, and needs no API key in the browser.
+func TestOps(t *testing.T) {
+	srv, _, _ := newServerWithValkey(t)
+	skA, _ := register(t, srv, "BiteRush")
+	skB, _ := register(t, srv, "OrderNow")
+	for _, c := range []struct{ key, name string }{{skA, "Italian Darbaar"}, {skB, "Dark store 1"}} {
+		if code, body := call(t, srv, "POST", "/v1/jobs", c.key, map[string]any{
+			"pickup": map[string]any{"lat": 12.9719, "lng": 77.6412, "name": c.name},
+			"drop":   map[string]any{"lat": 12.9352, "lng": 77.6245, "name": "Home", "ref": "order-1"},
+		}); code != http.StatusCreated {
+			t.Fatalf("create: %d %v", code, body)
+		}
+	}
+
+	code, link := call(t, srv, "POST", "/v1/ops/link", skA, map[string]any{})
+	if code != http.StatusOK {
+		t.Fatalf("link: %d %v", code, link)
+	}
+	token := link["token"].(string)
+	if !strings.HasPrefix(token, "ot_") || !strings.HasSuffix(link["url"].(string), "ops.html#"+token) {
+		t.Fatalf("link %v", link)
+	}
+	if code, _ := call(t, srv, "POST", "/v1/ops/link", "", map[string]any{}); code != http.StatusUnauthorized {
+		t.Errorf("link without a key: %d, want 401", code)
+	}
+
+	code, v := call(t, srv, "GET", "/v1/ops/"+token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("ops: %d %v", code, v)
+	}
+	orders := v["orders"].([]any)
+	if len(orders) != 1 {
+		t.Fatalf("want only BiteRush's order, got %d: %v", len(orders), orders)
+	}
+	o := orders[0].(map[string]any)
+	if o["pickup"].(map[string]any)["name"] != "Italian Darbaar" || o["ref"] != "order-1" || o["stage"] != StageSearching {
+		t.Errorf("order %v", o)
+	}
+	if v["counts"].(map[string]any)["findingRider"] != 1.0 {
+		t.Errorf("counts %v", v["counts"])
+	}
+
+	bad := token[:len(token)-3] + "abc"
+	if code, _ := call(t, srv, "GET", "/v1/ops/"+bad, "", nil); code != http.StatusNotFound {
+		t.Errorf("tampered: %d, want 404", code)
+	}
+}

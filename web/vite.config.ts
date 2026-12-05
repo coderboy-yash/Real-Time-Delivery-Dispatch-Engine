@@ -7,11 +7,12 @@ import tailwindcss from "@tailwindcss/vite";
 // cross-origin issues and the demo-api never needs to be exposed.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Two pages: the console (index.html) and the hosted customer tracking
-  // page (track.html), which platforms embed with <dispatch-tracking>.
+  // Three pages: the console (index.html), the hosted customer tracking
+  // page (track.html, embedded with <dispatch-tracking>) and the hosted
+  // live ops map (ops.html) that platforms embed in their admin.
   build: {
     rollupOptions: {
-      input: { console: "index.html", track: "track.html" },
+      input: { console: "index.html", track: "track.html", ops: "ops.html" },
     },
   },
   server: {

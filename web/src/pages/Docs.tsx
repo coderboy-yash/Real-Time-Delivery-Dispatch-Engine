@@ -12,6 +12,7 @@ const SECTIONS = [
   { id: "agents", title: "Drivers (agents)" },
   { id: "rider-app", title: "Connecting your rider app" },
   { id: "quotes", title: "Dark stores & quotes" },
+  { id: "live-ops", title: "Live ops map" },
   { id: "errors", title: "Errors & limits" },
   { id: "jobs-api", title: "API reference" },
   { id: "rider-stream", title: "Rider Stream API" },
@@ -54,6 +55,7 @@ export function Docs(props: { section: string }) {
             </>
           )}
           {section === "quotes" && <Quotes />}
+          {section === "live-ops" && <LiveOpsDocs />}
           {section === "errors" && <Errors />}
           {section === "jobs-api" && (
             <>
@@ -84,6 +86,45 @@ function P(props: { children: ReactNode }) {
 }
 function C(props: { children: ReactNode }) {
   return <code className="rounded bg-white/6 px-1 py-px font-mono text-[12px] text-neutral-200">{props.children}</code>;
+}
+
+// ---- Live ops map ------------------------------------------------------------
+
+function LiveOpsDocs() {
+  return (
+    <>
+      <H1>Live ops map</H1>
+      <P>
+        Give your operations staff one live board of all your riders and orders, without building a map. Dispatch
+        Engine hosts it; you embed it in your admin. It shows only your app's riders and orders, and it is read-only.
+      </P>
+      <H2>1. Your backend asks for a link</H2>
+      <Code label="your backend">{`curl -X POST http://localhost:8080/v1/ops/link -H "Authorization: Bearer $DISPATCH_SECRET_KEY"
+# {"token":"ot_…","url":"http://localhost:5173/ops.html#ot_…","expiresAt":"…"}`}</Code>
+      <P>
+        The link works for 12 hours (about a shift). Reuse it and ask for a new one when it has an hour or less left.
+        Only your staff admin should receive it: anyone holding it sees your live board until it expires.
+      </P>
+      <H2>2. Your admin embeds it</H2>
+      <Code label="your admin page">{`<iframe src="http://localhost:5173/ops.html?accent=e0261b#ot_…" style="width:100%;height:80vh;border:0"></iframe>`}</Code>
+      <P>
+        <C>accent</C> is your brand colour (hex, no #). The token sits after <C>#</C>, so it is never sent in requests or
+        Referer headers.
+      </P>
+      <H2>What it shows</H2>
+      <P>
+        Every rider online (free, offered a job, on a delivery) with the name and vehicle from their token; every live
+        order with its stage, pickup and customer, the rider and a line to where they are heading; counts of free and
+        busy riders, orders still finding a rider, and orders delivered or failed in the last hour. Orders still looking
+        for a rider after 2 minutes are flagged. It refreshes every 3 seconds. The data comes from{" "}
+        <C>GET /v1/ops/{"{token}"}</C>, which you can also call yourself to build your own board.
+      </P>
+      <P>
+        Names on the board are what you send with each job: <C>pickup.name</C> (restaurant or store),{" "}
+        <C>drop.name</C> and <C>drop.ref</C> (your order number).
+      </P>
+    </>
+  );
 }
 
 // ---- Quickstart --------------------------------------------------------------
