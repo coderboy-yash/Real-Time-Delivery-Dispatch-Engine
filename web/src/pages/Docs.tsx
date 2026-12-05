@@ -13,6 +13,7 @@ const SECTIONS = [
   { id: "rider-app", title: "Connecting your rider app" },
   { id: "quotes", title: "Dark stores & quotes" },
   { id: "live-ops", title: "Live ops map" },
+  { id: "busy", title: "Busy riders & bad weather" },
   { id: "errors", title: "Errors & limits" },
   { id: "jobs-api", title: "API reference" },
   { id: "rider-stream", title: "Rider Stream API" },
@@ -56,6 +57,7 @@ export function Docs(props: { section: string }) {
           )}
           {section === "quotes" && <Quotes />}
           {section === "live-ops" && <LiveOpsDocs />}
+          {section === "busy" && <BusyDocs />}
           {section === "errors" && <Errors />}
           {section === "jobs-api" && (
             <>
@@ -86,6 +88,55 @@ function P(props: { children: ReactNode }) {
 }
 function C(props: { children: ReactNode }) {
   return <code className="rounded bg-white/6 px-1 py-px font-mono text-[12px] text-neutral-200">{props.children}</code>;
+}
+
+// ---- Busy riders & bad weather ------------------------------------------------
+
+function BusyDocs() {
+  return (
+    <>
+      <H1>Busy riders & bad weather</H1>
+      <P>
+        At lunch rush, or when it rains, there can be more orders than free riders. Dispatch Engine never drops an order
+        and never gives one rider two jobs. This is what happens:
+      </P>
+      <ol className="mb-3 list-decimal space-y-1.5 pl-5 text-[13px] text-neutral-400">
+        <li>The order is accepted at once (201) and waits for a rider.</li>
+        <li>
+          Every 2 seconds all waiting orders are matched together against the riders who are free. The search widens from
+          3 to 5 to 8 km. Orders that have waited longest go first, so a new order never takes the rider an older one has
+          been waiting for.
+        </li>
+        <li>When a rider finishes a delivery they are free at once and go to the order that needs them most.</li>
+        <li>
+          After <C>searchTimeoutS</C> (you choose, 60–1800 s, default 300) with no rider, the job becomes{" "}
+          <C>UNASSIGNED</C>. Tell your customer and don't charge them.
+        </li>
+      </ol>
+      <Code label="your backend">{`curl -X POST http://localhost:8080/v1/jobs -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
+  -d '{"pickup":{…},"drop":{…},"searchTimeoutS":480}'   # food: wait up to 8 min`}</Code>
+      <H2>What your customer sees</H2>
+      <P>
+        On the hosted tracking page: "Finding a delivery partner" at first; after 90 seconds, "All delivery partners
+        nearby are busy right now — we're still trying, for up to N more min"; and if time runs out, "No delivery partner
+        available — your order wasn't sent out". On your live ops board, the order is flagged "No rider for N min" after
+        2 minutes.
+      </P>
+      <H2>Before the order: quotes</H2>
+      <P>
+        <C>POST /v1/quotes</C> says if any of your riders are free near the pickup (<C>deliverable</C>). If none are,
+        warn the customer or pause ordering instead of taking orders that will time out.
+      </P>
+      <H2>Rain and traffic</H2>
+      <P>
+        Road times come from OpenStreetMap, which knows nothing about weather or jams. In bad conditions the engine's
+        operator sets <b className="text-neutral-200">rain</b> (×1.3) or <b className="text-neutral-200">heavy rain</b>{" "}
+        (×1.6): pickup ETAs in offers, quotes, customers' ETAs, late alerts and <C>searchTimeoutS</C> are all stretched by
+        that factor. Customers see a rain notice when tracking; quotes return <C>"conditions": "rain"</C>; the live ops
+        board shows a banner.
+      </P>
+    </>
+  );
 }
 
 // ---- Live ops map ------------------------------------------------------------

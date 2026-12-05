@@ -547,6 +547,9 @@ components:
             durationS: { type: integer }
             distanceM: { type: integer }
         etaS: { type: integer, description: "Estimated seconds until delivery." }
+        searchingS: { type: integer, description: "While searching: seconds spent looking for a rider so far." }
+        searchTimeoutS: { type: integer, description: "While searching: when the engine gives up (all riders busy)." }
+        conditions: { type: string, enum: [rain, heavy_rain], description: "Set when bad weather is stretching estimates." }
         timeline:
           type: array
           items:
@@ -593,6 +596,15 @@ components:
       properties:
         pickup: { $ref: "#/components/schemas/Stop" }
         drop: { $ref: "#/components/schemas/Stop" }
+        searchTimeoutS:
+          type: integer
+          minimum: 60
+          maximum: 1800
+          default: 300
+          description: |
+            How long to look for a free rider before giving up (the job
+            becomes UNASSIGNED: all riders nearby were busy). Food can wait
+            longer than a 10-minute grocery order. Stretched in rain.
 
     JobStatus:
       type: string
@@ -622,6 +634,7 @@ components:
         riderId: { type: string, description: "Set once a rider accepts." }
         attempts: { type: integer, description: "Offers made so far." }
         pickupEtaS: { type: integer, description: "Assigned rider's road travel time to the pickup." }
+        searchTimeoutS: { type: integer, description: "Limit on finding a rider (see CreateJobRequest)." }
         createdAt: { type: string, format: date-time }
         assignedAt: { type: string, format: date-time }
         pickedUpAt: { type: string, format: date-time }

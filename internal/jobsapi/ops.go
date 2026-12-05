@@ -24,6 +24,8 @@ type OpsView struct {
 	Orders    []OpsOrder  `json:"orders"` // live ones: needing attention first, then newest
 	Counts    OpsCounts   `json:"counts"`
 	ExpiresAt time.Time   `json:"expiresAt"`
+	// Conditions: "normal", "rain" or "heavy_rain" (estimates stretched).
+	Conditions string `json:"conditions"`
 }
 
 // OpsOrder is one live order on the ops map.
@@ -57,7 +59,9 @@ const (
 // over: measured against the engine's own estimates (pickup ETA at
 // assignment, road time pickup -> customer), so it needs nothing from the
 // platform.
-func opsAlert(j jobs.Job, stage string, now time.Time) (alert string, overS int) {
+// factor stretches road times in bad conditions (rain); the pickup ETA was
+// already stretched when the offer was made.
+func opsAlert(j jobs.Job, stage string, now time.Time, factor float64) (alert string, overS int) {
 	over := func(since time.Time, expectedS, graceS int) int {
 		return int(now.Sub(since).Seconds()) - expectedS - graceS
 	}
@@ -78,7 +82,7 @@ func opsAlert(j jobs.Job, stage string, now time.Time) (alert string, overS int)
 		}
 	case StageToDrop:
 		if j.PickedUpAt != nil {
-			est := j.RouteDurationS
+			est := int(float64(j.RouteDurationS) * factor)
 			if est == 0 {
 				est = defaultToDropEst
 			}
@@ -164,6 +168,8 @@ func (a *API) ops(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	hourAgo := now.Add(-time.Hour)
+	cond := a.conditions.Get(ctx)
+	view.Conditions = cond.Mode
 	recent, err := a.store.RecentJobs(ctx, app, hourAgo, 500)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load orders")
@@ -198,7 +204,7 @@ func (a *API) ops(w http.ResponseWriter, r *http.Request) {
 		if j.RiderID != "" {
 			o.AgentID = agents.AgentIDOf(app, j.RiderID)
 		}
-		if o.Alert, o.AlertS = opsAlert(j, stage, now); o.Alert != "" {
+		if o.Alert, o.AlertS = opsAlert(j, stage, now, cond.Factor); o.Alert != "" {
 			view.Counts.NeedsAttention++
 		}
 		view.Orders = append(view.Orders, o)

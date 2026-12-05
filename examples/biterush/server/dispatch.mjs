@@ -60,8 +60,8 @@ export class Dispatch {
   /** Create a delivery. Pickup and drop carry OUR details (restaurant name
    *  and ID, customer label): Dispatch Engine keeps no directory of them.
    *  The order ID is the idempotency key, so a retry never sends two riders. */
-  createJob({ pickup, drop, orderId }) {
-    return this.#call("POST", "/v1/jobs", { pickup, drop }, { "Idempotency-Key": orderId });
+  createJob({ pickup, drop, orderId, searchTimeoutS }) {
+    return this.#call("POST", "/v1/jobs", { pickup, drop, searchTimeoutS }, { "Idempotency-Key": orderId });
   }
   /** Login tokens for our drivers (their name and vehicle go inside). */
   driverTokens(drivers, ttlHours = 72) {

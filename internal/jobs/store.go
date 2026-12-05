@@ -66,6 +66,7 @@ type Job struct {
 	PickedUpAt     *time.Time
 	FinishedAt     *time.Time
 	UpdatedAt      time.Time
+	SearchTimeoutS int // the platform's limit on finding a rider; 0: engine default
 }
 
 // Offer is an open or answered offer of a job to a rider.
@@ -99,14 +100,14 @@ func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 const jobColumns = `id, app_id, pickup_name, pickup_ref, drop_name, drop_ref, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng, region_id, partition,
 	coalesce(route_polyline, ''), coalesce(route_distance_m, 0), coalesce(route_duration_s, 0),
 	coalesce(rider_id, ''), coalesce(offer_id::text, ''), attempts, coalesce(pickup_eta_s, 0),
-	created_at, assigned_at, picked_up_at, finished_at, updated_at`
+	created_at, assigned_at, picked_up_at, finished_at, updated_at, coalesce(search_timeout_s, 0)`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var status string
 	err := row.Scan(&j.ID, &j.AppID, &j.PickupName, &j.PickupRef, &j.DropName, &j.DropRef, &j.Source, &status, &j.Pickup.Lat, &j.Pickup.Lng, &j.Drop.Lat, &j.Drop.Lng,
 		&j.RegionID, &j.Partition, &j.RoutePolyline, &j.RouteDistanceM, &j.RouteDurationS, &j.RiderID, &j.OfferID,
-		&j.Attempts, &j.PickupETAS, &j.CreatedAt, &j.AssignedAt, &j.PickedUpAt, &j.FinishedAt, &j.UpdatedAt)
+		&j.Attempts, &j.PickupETAS, &j.CreatedAt, &j.AssignedAt, &j.PickedUpAt, &j.FinishedAt, &j.UpdatedAt, &j.SearchTimeoutS)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
@@ -129,6 +130,7 @@ type NewJob struct {
 	RoutePolyline  string
 	RouteDistanceM int
 	RouteDurationS int
+	SearchTimeoutS int // 0: engine default
 }
 
 // CreateJob saves a new job in SEARCHING and, in the same transaction, its
@@ -140,13 +142,13 @@ func (s *Store) CreateJob(ctx context.Context, in NewJob) (job Job, created bool
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO jobs (id, app_id, idempotency_key, source, status, pickup_lat, pickup_lng, drop_lat, drop_lng,
 			                  region_id, partition, route_polyline, route_distance_m, route_duration_s,
-			                  pickup_name, pickup_ref, drop_name, drop_ref)
+			                  pickup_name, pickup_ref, drop_name, drop_ref, search_timeout_s)
 			VALUES ($1, $2, nullif($3, ''), $4, 'SEARCHING', $5, $6, $7, $8, $9, $10, nullif($11, ''), nullif($12, 0), nullif($13, 0),
-			        $14, $15, $16, $17)
+			        $14, $15, $16, $17, nullif($18, 0))
 			ON CONFLICT (app_id, idempotency_key) DO NOTHING`,
 			id, in.AppID, in.IdempotencyKey, in.Source, in.Pickup.Lat, in.Pickup.Lng, in.Drop.Lat, in.Drop.Lng,
 			in.RegionID, in.Partition, in.RoutePolyline, in.RouteDistanceM, in.RouteDurationS,
-			in.PickupName, in.PickupRef, in.DropName, in.DropRef)
+			in.PickupName, in.PickupRef, in.DropName, in.DropRef, in.SearchTimeoutS)
 		if err != nil {
 			return fmt.Errorf("insert job: %w", err)
 		}

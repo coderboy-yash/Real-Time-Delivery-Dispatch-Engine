@@ -43,6 +43,7 @@ import (
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/conditions"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
@@ -79,6 +80,7 @@ type API struct {
 	legs           legCache
 	quoteLegs      ttlCache[pickupLeg]
 	routeSlots     chan struct{} // bounds background route fills
+	conditions     *conditions.Reader
 	quoteTrips     ttlCache[tripTimes]
 	router         Router
 	matrix         Matrixer // road time matrix for quotes (optional; falls back to estimates)
@@ -99,6 +101,7 @@ type Options struct {
 	Matrix         Matrixer           // road times for /v1/quotes (Valhalla); optional
 	Limiter        *ratelimit.Limiter // per-key rate limit; nil disables it
 	AllowSignup    bool               // open sign-up (local sandbox only)
+	Conditions     *conditions.Reader // rain/traffic factor on estimates (optional: normal)
 }
 
 // New returns the API.
@@ -117,7 +120,7 @@ func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API 
 	}
 	return &API{trackingSecret: opts.TrackingSecret, trackingPage: opts.TrackingPage, opsPage: opts.OpsPage, store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
 		agents: opts.Agents, agentSecret: opts.AgentSecret, locations: opts.Locations, riders: opts.Riders,
-		router: router, matrix: opts.Matrix, log: log, area: geo.Bengaluru, routeSlots: make(chan struct{}, fillRouteSlots)}
+		router: router, matrix: opts.Matrix, log: log, area: geo.Bengaluru, routeSlots: make(chan struct{}, fillRouteSlots), conditions: opts.Conditions}
 }
 
 // Handler returns the routes.
@@ -165,6 +168,9 @@ type CreateRequest struct {
 	Pickup Stop   `json:"pickup"`
 	Drop   Stop   `json:"drop"`
 	Source string `json:"source,omitempty"` // api (default) | console | simulator
+	// SearchTimeoutS: give up finding a rider after this long (60–1800 s;
+	// default 300). Then the job is UNASSIGNED: all riders were busy.
+	SearchTimeoutS int `json:"searchTimeoutS,omitempty"`
 }
 
 // Route is the road route pickup -> drop.
@@ -176,21 +182,24 @@ type Route struct {
 
 // JobView is a job in API JSON.
 type JobView struct {
-	ID         string         `json:"id"`
-	Status     jobs.Status    `json:"status"`
-	Source     string         `json:"source"`
-	Pickup     Stop           `json:"pickup"`
-	Drop       Stop           `json:"drop"`
-	RegionID   string         `json:"regionId"`
-	Route      *Route         `json:"route,omitempty"`
-	RiderID    string         `json:"riderId,omitempty"` // your driver ID
-	Attempts   int            `json:"attempts"`
-	PickupETAS int            `json:"pickupEtaS,omitempty"`
-	CreatedAt  time.Time      `json:"createdAt"`
-	AssignedAt *time.Time     `json:"assignedAt,omitempty"`
-	PickedUpAt *time.Time     `json:"pickedUpAt,omitempty"`
-	FinishedAt *time.Time     `json:"finishedAt,omitempty"`
-	History    []HistoryEntry `json:"history,omitempty"`
+	ID         string      `json:"id"`
+	Status     jobs.Status `json:"status"`
+	Source     string      `json:"source"`
+	Pickup     Stop        `json:"pickup"`
+	Drop       Stop        `json:"drop"`
+	RegionID   string      `json:"regionId"`
+	Route      *Route      `json:"route,omitempty"`
+	RiderID    string      `json:"riderId,omitempty"` // your driver ID
+	Attempts   int         `json:"attempts"`
+	PickupETAS int         `json:"pickupEtaS,omitempty"`
+	// SearchTimeoutS: how long the job may look for a rider before it
+	// becomes UNASSIGNED ("all riders busy").
+	SearchTimeoutS int            `json:"searchTimeoutS"`
+	CreatedAt      time.Time      `json:"createdAt"`
+	AssignedAt     *time.Time     `json:"assignedAt,omitempty"`
+	PickedUpAt     *time.Time     `json:"pickedUpAt,omitempty"`
+	FinishedAt     *time.Time     `json:"finishedAt,omitempty"`
+	History        []HistoryEntry `json:"history,omitempty"`
 }
 
 // HistoryEntry is one timeline line.
@@ -200,6 +209,21 @@ type HistoryEntry struct {
 	At     time.Time   `json:"at"`
 }
 
+// Limits on how long a job may look for a rider.
+const (
+	defaultSearchTimeoutS = 300
+	minSearchTimeoutS     = 60
+	maxSearchTimeoutS     = 1800
+)
+
+// SearchTimeoutOf is the job's limit on finding a rider, in seconds.
+func SearchTimeoutOf(j jobs.Job) int {
+	if j.SearchTimeoutS > 0 {
+		return j.SearchTimeoutS
+	}
+	return defaultSearchTimeoutS
+}
+
 // View converts a job to its API form.
 func View(j jobs.Job) JobView {
 	v := JobView{
@@ -207,7 +231,8 @@ func View(j jobs.Job) JobView {
 		Pickup:   Stop{Lat: j.Pickup.Lat, Lng: j.Pickup.Lng, Name: j.PickupName, Ref: j.PickupRef},
 		Drop:     Stop{Lat: j.Drop.Lat, Lng: j.Drop.Lng, Name: j.DropName, Ref: j.DropRef},
 		RegionID: j.RegionID, RiderID: agents.AgentIDOf(j.AppID, j.RiderID), Attempts: j.Attempts, PickupETAS: j.PickupETAS,
-		CreatedAt: j.CreatedAt, AssignedAt: j.AssignedAt, PickedUpAt: j.PickedUpAt, FinishedAt: j.FinishedAt,
+		SearchTimeoutS: SearchTimeoutOf(j),
+		CreatedAt:      j.CreatedAt, AssignedAt: j.AssignedAt, PickedUpAt: j.PickedUpAt, FinishedAt: j.FinishedAt,
 	}
 	if j.RoutePolyline != "" {
 		v.Route = &Route{Polyline: j.RoutePolyline, DistanceM: j.RouteDistanceM, DurationS: j.RouteDurationS}
@@ -343,6 +368,10 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "pickup and drop must be at least 200 m apart")
 		return
 	}
+	if req.SearchTimeoutS != 0 && (req.SearchTimeoutS < minSearchTimeoutS || req.SearchTimeoutS > maxSearchTimeoutS) {
+		writeError(w, http.StatusUnprocessableEntity, "searchTimeoutS must be 60–1800 seconds (or omitted: 300)")
+		return
+	}
 	source := req.Source
 	switch source {
 	case "":
@@ -364,6 +393,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		PickupRef:      req.Pickup.Ref,
 		DropName:       req.Drop.Name,
 		DropRef:        req.Drop.Ref,
+		SearchTimeoutS: req.SearchTimeoutS,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"),
 		Source:         source,
 		Pickup:         pickup,

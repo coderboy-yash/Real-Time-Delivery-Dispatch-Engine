@@ -22,7 +22,7 @@ type Order = {
 };
 type Alert = "no_rider" | "late_to_pickup" | "long_wait_pickup" | "late_to_customer";
 type Counts = { ridersFree: number; ridersBusy: number; needsAttention: number; findingRider: number; onTheWay: number; deliveredLastHour: number; failedLastHour: number };
-type Ops = { riders: Rider[]; orders: Order[]; counts: Counts; expiresAt: string };
+type Ops = { riders: Rider[]; orders: Order[]; counts: Counts; expiresAt: string; conditions: "normal" | "rain" | "heavy_rain" };
 
 const POLL_MS = 3000;
 const ALERT_TEXT: Record<Alert, (min: number) => string> = {
@@ -118,6 +118,11 @@ export function OpsPage() {
       <div className="relative min-w-0 flex-1">
         <OpsMap data={data} accent={accent} selected={selected} onSelect={setSelected} />
         {error && <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg bg-neutral-900 px-3 py-2 text-[13px] text-white">{error}</div>}
+        {data && data.conditions !== "normal" && !error && (
+          <div className="absolute top-3 left-3 rounded-lg bg-sky-600 px-3 py-2 text-[13px] font-medium text-white shadow">
+            {data.conditions === "heavy_rain" ? "Heavy rain" : "Rain"}: ETAs and time limits are stretched (×{data.conditions === "heavy_rain" ? "1.6" : "1.3"}). Expect fewer free riders.
+          </div>
+        )}
         <Legend />
       </div>
       <aside className="flex w-[340px] shrink-0 flex-col border-l border-neutral-200">

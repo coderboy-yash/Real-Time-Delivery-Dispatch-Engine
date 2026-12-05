@@ -28,6 +28,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/conditions"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/config"
@@ -87,7 +88,8 @@ func mainErr() error {
 	store := jobs.NewStore(pool)
 	riders := dispatch.NewRiders(vk)
 	engine := dispatch.New(store, riders, valhalla.New(valhallaURL, 3*time.Second), dispatch.NewRegistry(vk, id),
-		log, reg, dispatch.Options{InstanceID: id, OfferTTL: offerTTL, Strategy: strategy, BatchWindow: batchWindow})
+		log, reg, dispatch.Options{InstanceID: id, OfferTTL: offerTTL, Strategy: strategy, BatchWindow: batchWindow,
+			Conditions: conditions.NewReader(vk)})
 	riderEvents := dispatch.NewRiderEvents(store, riders, log, reg, "dispatch")
 
 	// Two consumer groups (decision 0007):

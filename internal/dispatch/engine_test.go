@@ -408,7 +408,7 @@ func TestBatchMatchingBeatsGreedy(t *testing.T) {
 		{r1, pickupA}: 60, {r1, pickupB}: 100,
 		{r2, pickupA}: 120, {r2, pickupB}: 900,
 	}}
-	e := setup(t, router, Options{OfferTTL: time.Minute, Strategy: StrategyBatch, BatchWindow: 150 * time.Millisecond})
+	e := setup(t, router, Options{OfferTTL: time.Minute, Strategy: StrategyBatch, BatchWindow: time.Second}) // both jobs land in one batch, even on a busy machine
 	e.placeRider(t, "R1", r1)
 	e.placeRider(t, "R2", r2)
 
@@ -428,5 +428,45 @@ func TestBatchMatchingBeatsGreedy(t *testing.T) {
 	if got[jobA.ID] != "R2" || got[jobB.ID] != "R1" {
 		t.Fatalf("batch gave A->%s, B->%s; want A->R2, B->R1 (220 s total instead of greedy's 960 s)",
 			got[jobA.ID], got[jobB.ID])
+	}
+}
+
+// Real life, rush hour: more orders than riders. An order that has waited
+// 4 minutes must not keep losing its rider to a newer order that happens to
+// be closer — or it times out while newer ones are served.
+func TestBatchServesLongestWaitingFirst(t *testing.T) {
+	far := geo.LatLng{Lat: 12.9600, Lng: 77.6300}
+	near := geo.LatLng{Lat: 12.9719, Lng: 77.6412}
+	rider := geo.LatLng{Lat: 12.9730, Lng: 77.6425}
+	router := &fakeRouter{pairs: map[[2]geo.LatLng]float64{{rider, far}: 400, {rider, near}: 40}}
+	e := setup(t, router, Options{OfferTTL: time.Minute, Strategy: StrategyBatch, BatchWindow: 300 * time.Millisecond})
+
+	region, _ := geo.RegionOf(far)
+	part := kafka.PartitionFor(kafka.TopicJobEvents, string(region), kafka.JobEventsPartitions)
+	old, _, err := e.store.CreateJob(e.ctx, jobs.NewJob{AppID: "app_sandbox", Source: "test", Pickup: far,
+		Drop: geo.LatLng{Lat: far.Lat - 0.02, Lng: far.Lng}, RegionID: string(region), Partition: part})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE jobs SET created_at = now() - interval '4 minutes' WHERE id = $1`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.engine.Handle(e.ctx, JobCreated{JobID: old.ID, Partition: part}); err != nil {
+		t.Fatal(err)
+	}
+	fresh := e.newJob(t, near)
+	e.placeRider(t, "only", rider) // the one rider frees up: who gets them?
+
+	deadline := time.Now().Add(5 * time.Second)
+	var offers []jobs.Offer
+	for len(offers) == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		offers, _ = e.store.PendingOffers(e.ctx, allPartitions)
+	}
+	if len(offers) != 1 || offers[0].JobID != old.ID {
+		t.Fatalf("offers %+v: want the 4-minute-old order (%s) served before the new one (%s)", offers, old.ID, fresh.ID)
+	}
+	if offers[0].PickupETAS != 400 {
+		t.Errorf("offer ETA %d s, want the real pickup time 400 s (not the weighted cost)", offers[0].PickupETAS)
 	}
 }

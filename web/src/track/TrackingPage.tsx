@@ -17,8 +17,14 @@ type Tracking = {
   rider?: { firstName: string; vehicle: string; position?: Point };
   leg?: { to: "pickup" | "drop"; polyline: string; durationS: number; distanceM: number };
   etaS?: number;
+  searchingS?: number; // while finding a partner: how long so far
+  searchTimeoutS?: number; // and when the engine gives up (all partners busy)
+  conditions?: "rain" | "heavy_rain";
   timeline: { stage: Stage; at: string }[];
 };
+
+/** After this long without a partner, tell the customer partners are busy. */
+const BUSY_AFTER_S = 90;
 
 const FINAL: Stage[] = ["delivered", "cancelled", "unassigned"];
 const POLL_MS = 2500;
@@ -83,8 +89,13 @@ function headline(d: Tracking): { title: string; sub: string } {
   const name = d.rider?.firstName || "Your delivery partner";
   const place = d.pickup.name ?? "the store";
   switch (d.stage) {
-    case "searching":
-      return { title: "Finding a delivery partner", sub: `Your order from ${place} is confirmed.` };
+    case "searching": {
+      const waited = d.searchingS ?? 0;
+      if (waited < BUSY_AFTER_S) return { title: "Finding a delivery partner", sub: `Your order from ${place} is confirmed.` };
+      const left = Math.max(1, Math.ceil(((d.searchTimeoutS ?? 300) - waited) / 60));
+      const why = d.conditions ? "Delivery partners nearby are busy because of the rain" : "All delivery partners nearby are busy right now";
+      return { title: why, sub: `We're still trying — for up to ${left} more min. Thanks for waiting.` };
+    }
     case "to_pickup":
       return { title: `${name} is on the way to ${place}`, sub: "They'll pick up your order next." };
     case "at_pickup":
@@ -96,7 +107,12 @@ function headline(d: Tracking): { title: string; sub: string } {
     case "cancelled":
       return { title: "Delivery cancelled", sub: "This order was cancelled." };
     case "unassigned":
-      return { title: "No delivery partner available", sub: "Sorry — the platform will contact you about this order." };
+      return {
+        title: "No delivery partner available",
+        sub: d.conditions
+          ? "Every partner nearby stayed busy (rain is slowing deliveries). Your order wasn't sent out."
+          : "Every partner nearby stayed busy (high demand). Your order wasn't sent out.",
+      };
   }
 }
 
@@ -134,6 +150,11 @@ function StatusCard(props: { data: Tracking | null; error: string | null; accent
         )}
       </div>
 
+      {data.conditions && live && (
+        <div className="mt-2 rounded-md bg-sky-50 px-2.5 py-1.5 text-[12px] text-sky-800">
+          {data.conditions === "heavy_rain" ? "Heavy rain" : "Rain"} in your area — times include extra margin, and your partner will ride safely.
+        </div>
+      )}
       {data.stage !== "cancelled" && data.stage !== "unassigned" && (
         <ol className="mt-3 grid grid-cols-4 gap-1">
           {STEPS.map((s) => {

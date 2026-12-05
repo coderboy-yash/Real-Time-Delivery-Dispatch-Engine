@@ -112,13 +112,16 @@ func (a *API) quote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Rain or jams: road times from map data are too optimistic.
+	cond := a.conditions.Get(r.Context())
 	quotes := make([]Quote, len(req.Pickups))
 	for i, p := range req.Pickups {
 		q := &quotes[i]
 		*q = Quote{Ref: p.Ref, Pickup: Point{p.Lat, p.Lng}, RidersNearby: legs[i].riders, Estimated: trips.estimated || legs[i].estimated}
-		q.TripS = int(math.Round(trips.s[i]))
+		trip, best := trips.s[i]*cond.Factor, legs[i].bestS*cond.Factor
+		q.TripS = int(math.Round(trip))
 		if legs[i].riders > 0 {
-			pe, e := int(math.Round(legs[i].bestS)), int(math.Round(legs[i].bestS+trips.s[i]))
+			pe, e := int(math.Round(best)), int(math.Round(best+trip))
 			q.PickupEtaS, q.EtaS = &pe, &e
 			q.Deliverable = true
 		}
@@ -133,7 +136,7 @@ func (a *API) quote(w http.ResponseWriter, r *http.Request) {
 		}
 		return *quotes[i].EtaS < *quotes[j].EtaS
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"quotes": quotes})
+	writeJSON(w, http.StatusOK, map[string]any{"quotes": quotes, "conditions": cond.Mode})
 }
 
 // Cache lifetimes for quotes. Rider positions change every few seconds, so

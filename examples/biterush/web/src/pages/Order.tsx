@@ -13,7 +13,7 @@ const HEADLINE: Record<string, string> = {
   PICKED_UP: "Your order is on its way",
   DELIVERED: "Delivered — enjoy your meal",
   CANCELLED: "Order cancelled",
-  UNASSIGNED: "We couldn't find a partner",
+  UNASSIGNED: "All our delivery partners are busy",
 };
 
 /** Order page. The live map, partner and ETA are Dispatch Engine's widget:
@@ -59,6 +59,12 @@ export function OrderPage(props: { id: string }) {
         <p className="mt-1 mb-5 text-stone-600">
           From <b className="text-ink">{order.restaurant.name}</b>, {order.restaurant.area} · to {order.address.label.toLowerCase()}
         </p>
+        {status === "UNASSIGNED" && (
+          <p className="mb-5 rounded-2xl bg-amber-50 p-4 text-[15px] text-amber-900">
+            We couldn't find a free delivery partner in time, so your order wasn't sent out. You haven't paid anything (pay on
+            delivery). Please try again in a few minutes — it's busy right now.
+          </p>
+        )}
         {/* Everything inside this element is rendered by Dispatch Engine. */}
         <dispatch-tracking
           token={order.trackingToken}

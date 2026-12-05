@@ -18,6 +18,7 @@ import (
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/conditions"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
@@ -85,6 +86,7 @@ func newServerWithValkey(t *testing.T) (*httptest.Server, *apps.Store, valkey.Cl
 		AgentSecret: testTokenSecret,
 		Locations:   location.NewStore(vk),
 		Riders:      dispatch.NewRiders(vk),
+		Conditions:  conditions.NewReader(vk),
 	})
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)

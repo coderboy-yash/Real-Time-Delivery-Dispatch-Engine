@@ -58,6 +58,7 @@ type Server struct {
 	jobs      *JobsProxy       // nil: job controls disabled
 	cluster   *Cluster         // nil: failure demos disabled
 	clients   *Clients         // nil: clients view disabled
+	cond      *Conditions      // nil: conditions control disabled
 	// shutdown is cancelled when the HTTP server shuts down. WebSocket
 	// connections are long-lived and http.Server.Shutdown does not wait for
 	// or close them, so each one watches this context and closes itself.
@@ -66,13 +67,14 @@ type Server struct {
 
 // Options configures a Server.
 type Options struct {
-	Version   string
-	Heartbeat time.Duration    // default 1s
-	Hub       *Hub             // live messages to broadcast (default: empty hub)
-	Simulator SimulatorControl // optional
-	Jobs      *JobsProxy       // optional
-	Cluster   *Cluster         // optional
-	Clients   *Clients         // optional: operator's view of client platforms
+	Version    string
+	Heartbeat  time.Duration    // default 1s
+	Hub        *Hub             // live messages to broadcast (default: empty hub)
+	Simulator  SimulatorControl // optional
+	Jobs       *JobsProxy       // optional
+	Cluster    *Cluster         // optional
+	Clients    *Clients         // optional: operator's view of client platforms
+	Conditions *Conditions      // optional: rain / traffic setting
 }
 
 // SimulatorControl changes the simulated fleet.
@@ -99,6 +101,7 @@ func New(shutdown context.Context, log *slog.Logger, opts Options) *Server {
 		jobs:      opts.Jobs,
 		cluster:   opts.Cluster,
 		clients:   opts.Clients,
+		cond:      opts.Conditions,
 		shutdown:  shutdown,
 	}
 }
@@ -118,6 +121,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.handleCancelJob)
 	mux.HandleFunc("POST /api/dispatch/{id}/{action}", s.handleDispatchSignal)
+	mux.HandleFunc("GET /api/conditions", s.handleGetConditions)
+	mux.HandleFunc("POST /api/conditions", s.handleSetConditions)
 	mux.HandleFunc("GET /api/clients", s.handleClients)
 	mux.HandleFunc("GET /api/clients/{id}", s.handleClient)
 	mux.HandleFunc("GET /api/clients/{id}/jobs/{job}", s.handleClientJob)

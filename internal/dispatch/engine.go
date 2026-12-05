@@ -16,6 +16,7 @@ import (
 
 	geov1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/geo/v1"
 	riderv1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/rider/v1"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/conditions"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/matching"
@@ -42,7 +43,10 @@ type Options struct {
 	// StallAfter: a rider who is online but still hasn't reached pickup this
 	// long after their pickup ETA is replaced (app restarted and lost the
 	// trip, stuck, or ignoring it). Default 15 min.
-	StallAfter  time.Duration
+	StallAfter time.Duration
+	// Conditions (rain, heavy traffic) stretch offered pickup ETAs and how
+	// long an order may look for a rider. Optional: normal if nil.
+	Conditions  *conditions.Reader
 	FallbackMps float64 // straight-line speed if Valhalla is down (6 m/s)
 	// Strategy: "batch" (default) collects jobs for BatchWindow and assigns
 	// them together optimally (Hungarian); "greedy" offers each job to its
@@ -484,6 +488,29 @@ func (e *Engine) onExpired(ctx context.Context, ev offerExpired) error {
 	return e.matchOrQueue(ctx, p)
 }
 
+// searchLimit is how long a job may look for a rider: the platform's
+// choice for this job, else the engine default.
+// In bad conditions (rain) riders free up more slowly, so the limit is
+// stretched by the same factor as every estimate.
+func (e *Engine) searchLimit(ctx context.Context, j jobs.Job) time.Duration {
+	limit := e.opts.GiveUpAfter
+	if j.SearchTimeoutS > 0 {
+		limit = time.Duration(j.SearchTimeoutS) * time.Second
+	}
+	return time.Duration(float64(limit) * e.opts.Conditions.Factor(ctx)).Round(time.Second)
+}
+
+// Waiting time in batch matching: each second an order has waited counts
+// as waitWeight seconds of pickup time saved, up to waitCredit. When riders
+// are short, orders that have waited long are served before newer ones
+// that happen to be closer (which would otherwise starve them into timing
+// out). A customer who has already waited feels extra minutes more, hence
+// a weight above 1.
+const (
+	waitCredit = 10 * time.Minute
+	waitWeight = 2.0
+)
+
 // retryDue retries jobs whose wait has passed, and gives up on old ones.
 func (e *Engine) retryDue(ctx context.Context) {
 	now := e.now()
@@ -501,12 +528,12 @@ func (e *Engine) retryDue(ctx context.Context) {
 		if now.Before(p.nextTry) {
 			continue
 		}
-		if now.Sub(p.since) > e.opts.GiveUpAfter {
+		if limit := e.searchLimit(ctx, p.job); now.Sub(p.since) > limit {
 			fence, ok := e.fence(p.job.Partition)
 			if !ok {
 				continue
 			}
-			err := e.store.MarkUnassigned(ctx, fence, id, "no rider found within "+e.opts.GiveUpAfter.String())
+			err := e.store.MarkUnassigned(ctx, fence, id, "no rider free within "+limit.String()+": all delivery partners nearby were busy")
 			switch {
 			case errors.Is(err, jobs.ErrFenced):
 				e.fenced(ctx, p.job.Partition, "give up on job")
@@ -564,7 +591,7 @@ func (e *Engine) match(ctx context.Context, p *pending) error {
 		if !ok {
 			continue // another job is offering this rider something
 		}
-		offer, err := e.store.OfferJob(ctx, fence, p.job.ID, c.ID, int(c.ETAS), e.opts.OfferTTL)
+		offer, err := e.store.OfferJob(ctx, fence, p.job.ID, c.ID, int(c.ETAS*e.opts.Conditions.Factor(ctx)), e.opts.OfferTTL)
 		switch {
 		case errors.Is(err, jobs.ErrFenced):
 			_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)
@@ -605,8 +632,11 @@ func (e *Engine) match(ctx context.Context, p *pending) error {
 func (e *Engine) matchBatch(ctx context.Context) {
 	now := e.now()
 	var due []*pending
+	// Every waiting job, in every batch: the batch IS the retry. (A retry
+	// delay here would let a newer order take a rider who just freed up
+	// while an older one sits out its delay.)
 	for _, p := range e.pending {
-		if _, owned := e.owned[p.job.Partition]; owned && p.offer == nil && !now.Before(p.nextTry) {
+		if _, owned := e.owned[p.job.Partition]; owned && p.offer == nil {
 			due = append(due, p)
 		}
 	}
@@ -659,26 +689,35 @@ func (e *Engine) matchBatch(ctx context.Context) {
 		e.m.degraded.Inc()
 		e.log.Warn("valhalla matrix failed; batch uses straight-line estimates", "error", err)
 	}
-	cost := make([][]float64, len(due))
+	eta := make([][]float64, len(due))  // pickup time, rider k -> job i
+	cost := make([][]float64, len(due)) // what the matcher minimises
 	for i := range due {
+		eta[i] = make([]float64, len(riders))
 		cost[i] = make([]float64, len(riders))
+		// Longer-waiting orders are cheaper to serve: when there are more
+		// orders than riders, they win (see waitCredit).
+		credit := waitWeight * min(now.Sub(due[i].since), waitCredit).Seconds()
 		for k := range riders {
 			switch {
 			case !allowed[i][k]:
-				cost[i][k] = matching.Forbidden
+				eta[i][k] = matching.Forbidden
 			case err != nil:
-				cost[i][k] = geo.DistanceMeters(riders[k].Pos, pickups[i]) / e.opts.FallbackMps
+				eta[i][k] = geo.DistanceMeters(riders[k].Pos, pickups[i]) / e.opts.FallbackMps
 			case times[k][i] == valhalla.Unreachable:
-				cost[i][k] = matching.Forbidden
+				eta[i][k] = matching.Forbidden
 			default:
-				cost[i][k] = times[k][i]
+				eta[i][k] = times[k][i]
+			}
+			cost[i][k] = eta[i][k]
+			if eta[i][k] != matching.Forbidden {
+				cost[i][k] += waitWeight*waitCredit.Seconds() - credit // stays >= the pickup time
 			}
 		}
 	}
 
 	// 3. Solve, then offer.
 	assign := matching.Optimal(cost)
-	total, matched := matching.Total(cost, assign)
+	total, matched := matching.Total(eta, assign)
 	e.m.batchJobs.Observe(float64(len(due)))
 	e.m.matchSeconds.Observe(time.Since(start).Seconds())
 	for i, k := range assign {
@@ -690,7 +729,7 @@ func (e *Engine) matchBatch(ctx context.Context) {
 			continue
 		}
 		c := riders[k]
-		c.ETAS = cost[i][k]
+		c.ETAS = eta[i][k]
 		if err := e.offerTo(ctx, p, c, len(allowed[i])); err != nil {
 			e.log.Warn("batch: offer failed", "job_id", p.job.ID, "error", err)
 		}
@@ -724,7 +763,7 @@ func (e *Engine) offerTo(ctx context.Context, p *pending, c Candidate, candidate
 	if err != nil || !ok {
 		return err // someone else is offering this rider something
 	}
-	offer, err := e.store.OfferJob(ctx, fence, p.job.ID, c.ID, int(c.ETAS), e.opts.OfferTTL)
+	offer, err := e.store.OfferJob(ctx, fence, p.job.ID, c.ID, int(c.ETAS*e.opts.Conditions.Factor(ctx)), e.opts.OfferTTL)
 	switch {
 	case errors.Is(err, jobs.ErrFenced):
 		_ = e.riders.ReleaseLease(ctx, c.ID, p.job.ID)

@@ -1,19 +1,62 @@
 # Real-Time Delivery Dispatch Engine
 
 **Real-time rider dispatch as an API**, in Go: the system that decides
-**which rider gets each order** — the problem behind every order on
-platforms like Swiggy, Zomato, Zepto, Uber and Rapido. Built as a
-multi-tenant engine that any such platform could plug its rider app and
-backend into ([product overview](docs/product.md)).
+**which rider gets each order**, the problem behind every order on platforms
+like Swiggy, Zomato, Zepto and Blinkit. It is a multi-tenant engine that any
+delivery platform can plug its backend and rider app into
+([product overview](docs/product.md)).
 
-It tracks thousands of riders streaming GPS, matches orders to riders by real
-road travel time, and is built to keep working when parts of it fail: no lost
-orders and no rider assigned twice, even when servers crash.
+It tracks riders streaming GPS, matches orders to riders by real road travel
+time, shows customers and operations staff live maps, and keeps working when
+parts of it fail: no lost orders and no rider assigned twice, even when
+servers crash.
 
-> **Status:** Phase 3 complete — three dispatch instances share the city
-> with failover (~10 s) and fencing; jobs are matched in 2 s batches with
-> the Hungarian algorithm (11 % lower pickup time at a lunch-rush hotspot,
-> 8 % more jobs served city-wide vs greedy, measured).
+![Two demo platforms on one engine](docs/results/screenshot-liveops.png)
+
+## Highlights
+
+- **Distributed dispatch:** three dispatch instances split the city by Kafka
+  partition. Failover takes about 10 s, and **fencing epochs** stop a paused
+  instance from making stale assignments.
+- **Optimal batched matching:** every 2 s, waiting orders are matched to free
+  riders with the **Hungarian algorithm** (written from scratch) on Valhalla
+  road times. Pickup time is 11 % lower than greedy at a lunch-rush hotspot.
+  Orders that have waited longer are preferred, so none starve.
+- **Correct under failure:** transactional outbox, idempotent consumers,
+  `Idempotency-Key`, conditional status updates, and a partial unique index so
+  a rider can never hold two jobs.
+- **Real-life handling:**
+  - a rider who goes offline is replaced, or flagged for support after pickup;
+  - a stalled rider is reassigned;
+  - a rider app that restarts resumes its trip;
+  - offers that expire are swept up;
+  - when all riders are busy, orders queue with a per-order time limit and a
+    clear message to the customer;
+  - in rain or traffic, every estimate is stretched by a factor.
+- **Multi-tenant platform API:** Stripe-style API keys, rate limits, signed
+  driver tokens (the engine stores no master data), quotes for dark stores, an
+  embeddable tracking widget, and a hosted **Live ops** board with
+  needs-attention alerts.
+- **Two demo platforms on one engine:** **BiteRush** (food, Swiggy-style) and
+  **OrderNow** (10-minute groceries from dark stores, Blinkit-style). Each has
+  its own fleet, and neither can see the other's riders.
+- **Everything open source and local:** Go, Kafka, PostgreSQL, Valkey,
+  Valhalla on OpenStreetMap, React and MapLibre. No paid APIs.
+
+### Measured (one laptop, all services plus 300 simulated riders)
+
+| Check | Result |
+|---|---|
+| 300 orders in a burst (40 at a time) | all accepted, about 80 orders/s |
+| 50 retries with the same Idempotency-Key | exactly 1 job |
+| Rider vanishes after accepting | job given to another rider in about 90 s |
+| 30 orders at once against 18 riders | all accepted in 0.4 s; 18 assigned within 30 s, the rest queued |
+| 200 delivery-time quotes, 50 at a time | p50 39 ms (cached) |
+| 100 customers open one tracking link | p95 245 ms |
+| Two platforms at once | 0 orders given to the other platform's rider |
+| Database invariants after the run | no rider with 2 jobs, nothing stuck, outbox drained |
+
+`make scenarios` re-runs these checks against the running stack.
 
 ## Run it locally
 
@@ -43,10 +86,8 @@ Then:
   - **Clients**: pick BiteRush or OrderNow to see what the engine holds for
     it: API keys, riders online and their state, jobs with their timelines.
   - **Docs**: integration guide and API reference.
-
-`make scenarios` runs real-life checks against the running stack: retry
-storms, a rider vanishing mid-job, cancel races, quote and tracking bursts,
-two platforms at once, a 300-order rush, and database invariants.
+- **Live ops** for each platform's staff: http://localhost:5175/#/admin/live
+  (BiteRush) and http://localhost:5176/#/admin (OrderNow).
 
 Other useful commands: `make check-valhalla` (a real route and travel-time
 matrix in Bengaluru), `make test` (all tests, including end-to-end tests that
@@ -89,6 +130,21 @@ Every major design choice has a short note in [docs/decisions/](docs/decisions/)
   grocery app built on it, running **at the same time as BiteRush**: customers
   see products and "Delivery in N minutes", its backend picks the fastest dark
   store that has the goods. Two platforms, two isolated fleets, one engine.
+
+### Real-life handling
+
+What happens when things go wrong ([0011](docs/decisions/0011-real-life-handling.md)):
+
+| Situation | What the engine does |
+|---|---|
+| All riders busy | The order is accepted and waits. Every 2 s all waiting orders are matched, longest-waiting first, and the search widens from 3 to 5 to 8 km. After `searchTimeoutS` (set per order by the platform, default 5 min) it becomes `UNASSIGNED`. After 90 s the customer sees "partners nearby are busy, still trying for N min". |
+| Rain or heavy traffic | The operator sets conditions to rain (×1.3) or heavy rain (×1.6). Offer ETAs, quotes, customer ETAs, late alerts and time limits all stretch, and customers see a rain notice. |
+| Rider's phone dies | After 60 s of silence before pickup, the job goes to another rider. After pickup it stays with the rider and is flagged for support once, even across restarts. |
+| Rider online but not moving | If they haven't reached the pickup 15 min after their ETA, the job is reassigned. |
+| Rider app restarts mid-trip | The gateway sends `ActiveTrip` on reconnect, and the app resumes. |
+| Dispatch busy, expiry timer lost | A periodic sweep expires any offer more than 5 s overdue. |
+| A retried request reuses a key for a different order | 422. The same key always means the same order. |
+| Routing slow or down | Orders are created anyway, and the route is filled in later. Quotes fall back to estimates and are marked `estimated`. |
 
 ### Phase 3: several dispatch instances
 
@@ -147,6 +203,10 @@ simulated riders --gRPC stream--> gateway --Kafka (key = rider)--> location --> 
 Go · Apache Kafka (KRaft) · PostgreSQL · Valkey · Valhalla · OpenStreetMap ·
 gRPC / Protocol Buffers · React + TypeScript + MapLibre. Everything is open
 source and runs locally with Docker Compose.
+
+About 15k lines of Go with 36 test files: unit tests, plus integration and
+end-to-end tests against real PostgreSQL, Valkey and Kafka in Docker. Run
+`make test`.
 
 ## Data
 

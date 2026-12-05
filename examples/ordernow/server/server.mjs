@@ -259,6 +259,7 @@ async function placeOrder(body) {
       pickup: { lat: store.location.lat, lng: store.location.lng, name: `${store.area} store`, ref: store.id },
       drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer", ref: id },
       orderId: id,
+      searchTimeoutS: 3 * 60, // 10-minute groceries: no point waiting longer
     });
   } catch (e) {
     for (const i of want) stock[store.id][i.id] += i.qty; // no delivery, no sale: back on the shelf
@@ -273,6 +274,36 @@ async function placeOrder(body) {
   return view(order);
 }
 
+/** No rider was free in time (engine: UNASSIGNED): the order is off — put
+ *  the items back on the shelf, once. */
+function noRider(o) {
+  if (o.noRiderAt || o.cancelledAt) return;
+  for (const l of o.lines) stock[o.store][l.id] += l.qty;
+  o.noRiderAt = new Date().toISOString();
+  save("stock.json", stock);
+  save("orders.json", orders);
+  console.log(`order ${o.id}: no rider in time; stock restored`);
+}
+
+// Without webhooks we learn an order's fate by asking: check open orders
+// every 30 s so stock comes back even if the customer closed the page.
+setInterval(async () => {
+  if (!dispatch) return;
+  const open = orders.filter((o) => !o.cancelledAt && !o.noRiderAt && !o.deliveredAt && Date.now() - Date.parse(o.placedAt) < 3600e3);
+  for (const o of open) {
+    try {
+      const st = (await dispatch.getJob(o.jobId)).status;
+      if (st === "UNASSIGNED") noRider(o);
+      else if (st === "DELIVERED") {
+        o.deliveredAt = new Date().toISOString();
+        save("orders.json", orders);
+      }
+    } catch {
+      /* next round */
+    }
+  }
+}, 30_000).unref();
+
 async function view(o) {
   if (!o.trackingToken) {
     o.trackingToken = (await dispatch.createTrackingLink(o.jobId).catch(() => ({ token: null }))).token;
@@ -284,6 +315,7 @@ async function view(o) {
   } catch {
     /* engine unavailable: show what we know */
   }
+  if (status === "UNASSIGNED") noRider(o);
   const { jobId, store, ...rest } = o; // the store stays internal
   return { ...rest, deliveryStatus: status };
 }
@@ -303,7 +335,7 @@ const routes = [
   ["POST", /^\/api\/orders\/(ON[A-Z0-9]+)\/cancel$/, async (m) => {
     const o = orderOr404(m[1]);
     await dispatch.cancelJob(o.jobId);
-    if (!o.cancelledAt) for (const l of o.lines) stock[o.store][l.id] += l.qty; // back on the shelf
+    if (!o.cancelledAt && !o.noRiderAt) for (const l of o.lines) stock[o.store][l.id] += l.qty; // back on the shelf
     o.cancelledAt = new Date().toISOString();
     save("stock.json", stock);
     save("orders.json", orders);

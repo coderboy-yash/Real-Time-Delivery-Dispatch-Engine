@@ -254,6 +254,7 @@ async function placeOrder(body) {
     pickup: { lat: r.location.lat, lng: r.location.lng, name: r.name, ref: r.id },
     drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer", ref: id },
     orderId: id,
+    searchTimeoutS: 8 * 60, // food: customers will wait a while for a partner
   });
   // ...and let the customer watch it. A job exists now: never lose the order
   // over the tracking link — fetch it again later if this fails.

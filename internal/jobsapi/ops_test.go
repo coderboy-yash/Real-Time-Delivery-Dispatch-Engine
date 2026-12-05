@@ -79,7 +79,7 @@ func TestOpsAlert(t *testing.T) {
 		{"no route known: 15 min allowance", jobs.Job{PickedUpAt: ago(16 * time.Minute)}, StageToDrop, ""},
 	}
 	for _, c := range cases {
-		got, over := opsAlert(c.job, c.stage, now)
+		got, over := opsAlert(c.job, c.stage, now, 1)
 		if got != c.want {
 			t.Errorf("%s: alert %q, want %q", c.name, got, c.want)
 		}
@@ -87,7 +87,7 @@ func TestOpsAlert(t *testing.T) {
 			t.Errorf("%s: over %d s, want > 0", c.name, over)
 		}
 	}
-	if _, over := opsAlert(jobs.Job{AssignedAt: ago(11 * time.Minute), PickupETAS: 300}, StageToPickup, now); over < 355 || over > 365 {
+	if _, over := opsAlert(jobs.Job{AssignedAt: ago(11 * time.Minute), PickupETAS: 300}, StageToPickup, now, 1); over < 355 || over > 365 {
 		t.Errorf("late to pickup by about 6 min, got %d s", over)
 	}
 }

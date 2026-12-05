@@ -11,7 +11,7 @@ const HEAD: Record<string, string> = {
   PICKED_UP: "On the way",
   DELIVERED: "Delivered",
   CANCELLED: "Order cancelled",
-  UNASSIGNED: "We couldn't find a rider",
+  UNASSIGNED: "All riders are busy right now",
 };
 const CANCELLABLE = ["SEARCHING", "OFFERED", "ASSIGNED", "AT_PICKUP"];
 
@@ -37,6 +37,9 @@ export function OrderPage(props: { id: string }) {
           <div className="text-[13px] font-semibold uppercase opacity-80">Order #{o.id.slice(2, 8)}</div>
           <h1 className="mt-1 text-[28px] font-extrabold">{HEAD[st] ?? "Your order"}</h1>
           {!["DELIVERED", "CANCELLED", "UNASSIGNED"].includes(st) && <p className="opacity-90">Promised in {o.etaMin} minutes · to {o.address.label.toLowerCase()}</p>}
+          {st === "UNASSIGNED" && (
+            <p className="opacity-90">No rider was free within 3 minutes, so we didn't send your order. Nothing was charged and the items are back in stock — please try again shortly.</p>
+          )}
         </div>
         <dispatch-tracking token={o.trackingToken} accent="128a3e" style={{ height: 560, display: "block" }} className="mt-4 overflow-hidden rounded-2xl border border-line" />
       </div>

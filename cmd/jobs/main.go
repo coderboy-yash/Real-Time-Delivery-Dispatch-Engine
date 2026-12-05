@@ -35,6 +35,7 @@ import (
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/conditions"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobsapi"
@@ -141,6 +142,7 @@ func mainErr() error {
 		// Customer tracking links: signed per job, opened in the hosted page.
 		TrackingSecret: []byte(trackingSecret),
 		TrackingPage:   trackingPage,
+		Conditions:     conditions.NewReader(vk), // rain/traffic, set by the operator
 	})
 	publisher := outbox.New(pool, producer, log, reg, 50*time.Millisecond)
 

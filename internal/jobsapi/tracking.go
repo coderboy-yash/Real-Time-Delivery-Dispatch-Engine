@@ -29,15 +29,20 @@ const (
 // TrackingView is what a customer may see of one delivery: no rider ID,
 // phone, or anything about other jobs.
 type TrackingView struct {
-	Stage     string          `json:"stage"`
-	Pickup    TrackingStop    `json:"pickup"`
-	Drop      TrackingStop    `json:"drop"`
-	Route     *Route          `json:"route,omitempty"` // pickup -> drop by road
-	Rider     *TrackingRider  `json:"rider,omitempty"`
-	Leg       *TrackingLeg    `json:"leg,omitempty"`  // live road path, rider -> next stop
-	EtaS      *int            `json:"etaS,omitempty"` // seconds until delivery (estimate)
-	Timeline  []TrackingEvent `json:"timeline"`
-	ExpiresAt time.Time       `json:"expiresAt"`
+	Stage  string         `json:"stage"`
+	Pickup TrackingStop   `json:"pickup"`
+	Drop   TrackingStop   `json:"drop"`
+	Route  *Route         `json:"route,omitempty"` // pickup -> drop by road
+	Rider  *TrackingRider `json:"rider,omitempty"`
+	Leg    *TrackingLeg   `json:"leg,omitempty"`  // live road path, rider -> next stop
+	EtaS   *int           `json:"etaS,omitempty"` // seconds until delivery (estimate)
+	// While finding a rider: how long it has looked, and how long it will
+	// before giving up (all riders busy).
+	SearchingS     int             `json:"searchingS,omitempty"`
+	SearchTimeoutS int             `json:"searchTimeoutS,omitempty"`
+	Conditions     string          `json:"conditions,omitempty"` // "rain" | "heavy_rain": estimates are stretched
+	Timeline       []TrackingEvent `json:"timeline"`
+	ExpiresAt      time.Time       `json:"expiresAt"`
 }
 
 // TrackingStop is a pickup or drop point.
@@ -127,6 +132,13 @@ func (a *API) track(w http.ResponseWriter, r *http.Request) {
 	if hist, err := a.store.History(r.Context(), job.ID); err == nil {
 		view.Timeline = milestones(hist)
 	}
+	if c := a.conditions.Get(r.Context()); c.Bad() {
+		view.Conditions = c.Mode
+	}
+	if view.Stage == StageSearching {
+		view.SearchingS = int(time.Since(job.CreatedAt).Seconds())
+		view.SearchTimeoutS = int(float64(SearchTimeoutOf(job)) * a.conditions.Factor(r.Context()))
+	}
 	if job.RiderID != "" {
 		a.addRider(r.Context(), job, &view)
 	}
@@ -182,6 +194,7 @@ func (a *API) addRider(ctx context.Context, job jobs.Job, view *TrackingView) {
 		eta = job.RouteDurationS
 	}
 	if eta > 0 {
+		eta = int(float64(eta) * a.conditions.Factor(ctx))
 		view.EtaS = &eta
 	}
 }

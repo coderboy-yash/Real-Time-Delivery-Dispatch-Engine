@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ClusterView, Stats } from "../live/messages";
 import { num } from "../lib/format";
 import { ClusterEvents, ClusterPanel } from "../panels/ClusterPanel";
@@ -79,11 +80,72 @@ export function PlatformPage(props: { stats: Stats | null; cluster: ClusterView 
           <ClusterEvents cluster={props.cluster} />
         </div>
 
+        <ConditionsPanel />
+
         <div className="grid gap-4 lg:grid-cols-2">
           <ClusterPanel cluster={props.cluster} />
           <SimulatorPanel sim={s?.simulator ?? null} />
         </div>
       </div>
     </div>
+  );
+}
+
+type Mode = "normal" | "rain" | "heavy_rain";
+const MODES: { mode: Mode; label: string; factor: string; note: string }[] = [
+  { mode: "normal", label: "Normal", factor: "×1.0", note: "Map road times as they are" },
+  { mode: "rain", label: "Rain", factor: "×1.3", note: "Slower roads; riders free up later" },
+  { mode: "heavy_rain", label: "Heavy rain / jams", factor: "×1.6", note: "Much slower; expect many busy riders" },
+];
+
+/** City delivery conditions. Our road data (OpenStreetMap) knows nothing about
+ *  weather or traffic, so the operator says when it rains: every estimate —
+ *  offers, quotes, customer ETAs, late alerts, time limits — is stretched. */
+function ConditionsPanel() {
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/conditions")
+      .then((r) => r.json())
+      .then((c) => setMode(c.mode))
+      .catch(() => setError("Could not read conditions"));
+  }, []);
+  const set = async (m: Mode) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/conditions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: m }) });
+      if (!r.ok) throw new Error(await r.text());
+      setMode((await r.json()).mode);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="Delivery conditions" action={<span className="text-[11px] text-neutral-500">applies to every client within ~5 s</span>}>
+      <div className="grid gap-2 md:grid-cols-3">
+        {MODES.map((m) => (
+          <button
+            key={m.mode}
+            disabled={busy}
+            onClick={() => set(m.mode)}
+            className={`rounded border px-3 py-2 text-left ${mode === m.mode ? "border-sky-400/60 bg-sky-500/10" : "border-white/10 hover:bg-white/4"}`}
+          >
+            <div className="flex items-center justify-between text-[13px] text-neutral-100">
+              {m.label} <span className="font-mono text-[12px] text-neutral-400">{m.factor}</span>
+            </div>
+            <div className="mt-0.5 text-[12px] text-neutral-500">{m.note}</div>
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-[12px] text-neutral-500">
+        Stretches pickup ETAs in offers, delivery-time quotes, customers' ETAs, late alerts and how long an order may look
+        for a rider. Customers see a rain notice on the tracking page.
+      </p>
+      {error && <p className="mt-1 text-[12px] text-amber-300">{error}</p>}
+    </Panel>
   );
 }
