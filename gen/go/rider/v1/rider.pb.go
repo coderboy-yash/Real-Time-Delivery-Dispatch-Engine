@@ -247,6 +247,7 @@ type ConnectResponse struct {
 	//
 	//	*ConnectResponse_Offer
 	//	*ConnectResponse_OfferResult
+	//	*ConnectResponse_ActiveTrip
 	Payload       isConnectResponse_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -307,6 +308,15 @@ func (x *ConnectResponse) GetOfferResult() *OfferResult {
 	return nil
 }
 
+func (x *ConnectResponse) GetActiveTrip() *ActiveTrip {
+	if x != nil {
+		if x, ok := x.Payload.(*ConnectResponse_ActiveTrip); ok {
+			return x.ActiveTrip
+		}
+	}
+	return nil
+}
+
 type isConnectResponse_Payload interface {
 	isConnectResponse_Payload()
 }
@@ -319,9 +329,15 @@ type ConnectResponse_OfferResult struct {
 	OfferResult *OfferResult `protobuf:"bytes,2,opt,name=offer_result,json=offerResult,proto3,oneof"`
 }
 
+type ConnectResponse_ActiveTrip struct {
+	ActiveTrip *ActiveTrip `protobuf:"bytes,3,opt,name=active_trip,json=activeTrip,proto3,oneof"`
+}
+
 func (*ConnectResponse_Offer) isConnectResponse_Payload() {}
 
 func (*ConnectResponse_OfferResult) isConnectResponse_Payload() {}
+
+func (*ConnectResponse_ActiveTrip) isConnectResponse_Payload() {}
 
 // Must be the first message on a stream. A rider app sends its agent token
 // (issued by the platform when the agent was added); the token identifies
@@ -704,6 +720,94 @@ func (x *OfferResult) GetOutcome() OfferResult_Outcome {
 	return OfferResult_OUTCOME_UNSPECIFIED
 }
 
+// Sent right after Hello when the rider already has a job — e.g. the app was
+// restarted or reinstalled mid-delivery. The app should resume this trip
+// rather than wait for a new offer.
+type ActiveTrip struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	JobId  string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Pickup *v1.LatLng             `protobuf:"bytes,2,opt,name=pickup,proto3" json:"pickup,omitempty"`
+	Drop   *v1.LatLng             `protobuf:"bytes,3,opt,name=drop,proto3" json:"drop,omitempty"`
+	// The last stage reached; STAGE_UNSPECIFIED means on the way to pickup.
+	Stage         TripUpdate_Stage `protobuf:"varint,4,opt,name=stage,proto3,enum=rider.v1.TripUpdate_Stage" json:"stage,omitempty"`
+	PickupName    string           `protobuf:"bytes,5,opt,name=pickup_name,json=pickupName,proto3" json:"pickup_name,omitempty"`
+	DropName      string           `protobuf:"bytes,6,opt,name=drop_name,json=dropName,proto3" json:"drop_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActiveTrip) Reset() {
+	*x = ActiveTrip{}
+	mi := &file_rider_v1_rider_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActiveTrip) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActiveTrip) ProtoMessage() {}
+
+func (x *ActiveTrip) ProtoReflect() protoreflect.Message {
+	mi := &file_rider_v1_rider_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActiveTrip.ProtoReflect.Descriptor instead.
+func (*ActiveTrip) Descriptor() ([]byte, []int) {
+	return file_rider_v1_rider_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ActiveTrip) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *ActiveTrip) GetPickup() *v1.LatLng {
+	if x != nil {
+		return x.Pickup
+	}
+	return nil
+}
+
+func (x *ActiveTrip) GetDrop() *v1.LatLng {
+	if x != nil {
+		return x.Drop
+	}
+	return nil
+}
+
+func (x *ActiveTrip) GetStage() TripUpdate_Stage {
+	if x != nil {
+		return x.Stage
+	}
+	return TripUpdate_STAGE_UNSPECIFIED
+}
+
+func (x *ActiveTrip) GetPickupName() string {
+	if x != nil {
+		return x.PickupName
+	}
+	return ""
+}
+
+func (x *ActiveTrip) GetDropName() string {
+	if x != nil {
+		return x.DropName
+	}
+	return ""
+}
+
 var File_rider_v1_rider_proto protoreflect.FileDescriptor
 
 const file_rider_v1_rider_proto_rawDesc = "" +
@@ -715,10 +819,12 @@ const file_rider_v1_rider_proto_rawDesc = "" +
 	"\foffer_answer\x18\x03 \x01(\v2\x15.rider.v1.OfferAnswerH\x00R\vofferAnswer\x127\n" +
 	"\vtrip_update\x18\x04 \x01(\v2\x14.rider.v1.TripUpdateH\x00R\n" +
 	"tripUpdateB\t\n" +
-	"\apayload\"\x81\x01\n" +
+	"\apayload\"\xba\x01\n" +
 	"\x0fConnectResponse\x12'\n" +
 	"\x05offer\x18\x01 \x01(\v2\x0f.rider.v1.OfferH\x00R\x05offer\x12:\n" +
-	"\foffer_result\x18\x02 \x01(\v2\x15.rider.v1.OfferResultH\x00R\vofferResultB\t\n" +
+	"\foffer_result\x18\x02 \x01(\v2\x15.rider.v1.OfferResultH\x00R\vofferResult\x127\n" +
+	"\vactive_trip\x18\x03 \x01(\v2\x14.rider.v1.ActiveTripH\x00R\n" +
+	"activeTripB\t\n" +
 	"\apayload\"C\n" +
 	"\x05Hello\x12\x19\n" +
 	"\brider_id\x18\x01 \x01(\tR\ariderId\x12\x1f\n" +
@@ -758,7 +864,16 @@ const file_rider_v1_rider_proto_rawDesc = "" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10OUTCOME_ASSIGNED\x10\x01\x12\x13\n" +
 	"\x0fOUTCOME_EXPIRED\x10\x02\x12\x15\n" +
-	"\x11OUTCOME_CANCELLED\x10\x032R\n" +
+	"\x11OUTCOME_CANCELLED\x10\x03\"\xdf\x01\n" +
+	"\n" +
+	"ActiveTrip\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12&\n" +
+	"\x06pickup\x18\x02 \x01(\v2\x0e.geo.v1.LatLngR\x06pickup\x12\"\n" +
+	"\x04drop\x18\x03 \x01(\v2\x0e.geo.v1.LatLngR\x04drop\x120\n" +
+	"\x05stage\x18\x04 \x01(\x0e2\x1a.rider.v1.TripUpdate.StageR\x05stage\x12\x1f\n" +
+	"\vpickup_name\x18\x05 \x01(\tR\n" +
+	"pickupName\x12\x1b\n" +
+	"\tdrop_name\x18\x06 \x01(\tR\bdropName2R\n" +
 	"\fRiderService\x12B\n" +
 	"\aConnect\x12\x18.rider.v1.ConnectRequest\x1a\x19.rider.v1.ConnectResponse(\x010\x01B\xb0\x01\n" +
 	"\fcom.rider.v1B\n" +
@@ -777,7 +892,7 @@ func file_rider_v1_rider_proto_rawDescGZIP() []byte {
 }
 
 var file_rider_v1_rider_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_rider_v1_rider_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_rider_v1_rider_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_rider_v1_rider_proto_goTypes = []any{
 	(TripUpdate_Stage)(0),         // 0: rider.v1.TripUpdate.Stage
 	(OfferResult_Outcome)(0),      // 1: rider.v1.OfferResult.Outcome
@@ -789,8 +904,9 @@ var file_rider_v1_rider_proto_goTypes = []any{
 	(*OfferAnswer)(nil),           // 7: rider.v1.OfferAnswer
 	(*TripUpdate)(nil),            // 8: rider.v1.TripUpdate
 	(*OfferResult)(nil),           // 9: rider.v1.OfferResult
-	(*v1.LatLng)(nil),             // 10: geo.v1.LatLng
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*ActiveTrip)(nil),            // 10: rider.v1.ActiveTrip
+	(*v1.LatLng)(nil),             // 11: geo.v1.LatLng
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_rider_v1_rider_proto_depIdxs = []int32{
 	4,  // 0: rider.v1.ConnectRequest.hello:type_name -> rider.v1.Hello
@@ -799,21 +915,25 @@ var file_rider_v1_rider_proto_depIdxs = []int32{
 	8,  // 3: rider.v1.ConnectRequest.trip_update:type_name -> rider.v1.TripUpdate
 	6,  // 4: rider.v1.ConnectResponse.offer:type_name -> rider.v1.Offer
 	9,  // 5: rider.v1.ConnectResponse.offer_result:type_name -> rider.v1.OfferResult
-	10, // 6: rider.v1.LocationUpdate.position:type_name -> geo.v1.LatLng
-	11, // 7: rider.v1.LocationUpdate.recorded_at:type_name -> google.protobuf.Timestamp
-	10, // 8: rider.v1.Offer.pickup:type_name -> geo.v1.LatLng
-	10, // 9: rider.v1.Offer.drop:type_name -> geo.v1.LatLng
-	11, // 10: rider.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 11: rider.v1.TripUpdate.stage:type_name -> rider.v1.TripUpdate.Stage
-	11, // 12: rider.v1.TripUpdate.at:type_name -> google.protobuf.Timestamp
-	1,  // 13: rider.v1.OfferResult.outcome:type_name -> rider.v1.OfferResult.Outcome
-	2,  // 14: rider.v1.RiderService.Connect:input_type -> rider.v1.ConnectRequest
-	3,  // 15: rider.v1.RiderService.Connect:output_type -> rider.v1.ConnectResponse
-	15, // [15:16] is the sub-list for method output_type
-	14, // [14:15] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	10, // 6: rider.v1.ConnectResponse.active_trip:type_name -> rider.v1.ActiveTrip
+	11, // 7: rider.v1.LocationUpdate.position:type_name -> geo.v1.LatLng
+	12, // 8: rider.v1.LocationUpdate.recorded_at:type_name -> google.protobuf.Timestamp
+	11, // 9: rider.v1.Offer.pickup:type_name -> geo.v1.LatLng
+	11, // 10: rider.v1.Offer.drop:type_name -> geo.v1.LatLng
+	12, // 11: rider.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 12: rider.v1.TripUpdate.stage:type_name -> rider.v1.TripUpdate.Stage
+	12, // 13: rider.v1.TripUpdate.at:type_name -> google.protobuf.Timestamp
+	1,  // 14: rider.v1.OfferResult.outcome:type_name -> rider.v1.OfferResult.Outcome
+	11, // 15: rider.v1.ActiveTrip.pickup:type_name -> geo.v1.LatLng
+	11, // 16: rider.v1.ActiveTrip.drop:type_name -> geo.v1.LatLng
+	0,  // 17: rider.v1.ActiveTrip.stage:type_name -> rider.v1.TripUpdate.Stage
+	2,  // 18: rider.v1.RiderService.Connect:input_type -> rider.v1.ConnectRequest
+	3,  // 19: rider.v1.RiderService.Connect:output_type -> rider.v1.ConnectResponse
+	19, // [19:20] is the sub-list for method output_type
+	18, // [18:19] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_rider_v1_rider_proto_init() }
@@ -830,6 +950,7 @@ func file_rider_v1_rider_proto_init() {
 	file_rider_v1_rider_proto_msgTypes[1].OneofWrappers = []any{
 		(*ConnectResponse_Offer)(nil),
 		(*ConnectResponse_OfferResult)(nil),
+		(*ConnectResponse_ActiveTrip)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -837,7 +958,7 @@ func file_rider_v1_rider_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rider_v1_rider_proto_rawDesc), len(file_rider_v1_rider_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

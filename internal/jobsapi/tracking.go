@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
@@ -223,40 +222,25 @@ func milestones(hist []jobs.HistoryEntry) []TrackingEvent {
 }
 
 // legCache keeps each delivery's live road leg for a few seconds, so many
-// viewers polling the same order cost one routing call, not one each.
-type legCache struct {
-	mu    sync.Mutex
-	items map[string]cachedLeg
-}
-
-type cachedLeg struct {
-	leg *TrackingLeg
-	at  time.Time
-}
+// viewers polling the same order cost one routing call, not one each — even
+// when they all arrive at the same moment.
+type legCache struct{ c ttlCache[*TrackingLeg] }
 
 const legTTL = 10 * time.Second
 
-func (c *legCache) get(ctx context.Context, router Router, key string, from, to geo.LatLng, toName string) *TrackingLeg {
-	c.mu.Lock()
-	if hit, ok := c.items[key]; ok && time.Since(hit.at) < legTTL {
-		c.mu.Unlock()
-		return hit.leg
-	}
-	c.mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	route, err := router.Route(ctx, from, to, valhalla.CostingMotorcycle)
+func (l *legCache) get(_ context.Context, router Router, key string, from, to geo.LatLng, toName string) *TrackingLeg {
+	leg, err := l.c.get(key, func() (*TrackingLeg, time.Duration, error) {
+		// Not the caller's context: other viewers may be waiting on this call.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		route, err := router.Route(ctx, from, to, valhalla.CostingMotorcycle)
+		if err != nil {
+			return nil, 0, err
+		}
+		return &TrackingLeg{To: toName, Polyline: route.Shape, DurationS: int(route.DurationS), DistanceM: int(route.LengthKm * 1000)}, legTTL, nil
+	})
 	if err != nil {
 		return nil // no live leg this time; the map still shows the rider
 	}
-	leg := &TrackingLeg{To: toName, Polyline: route.Shape, DurationS: int(route.DurationS), DistanceM: int(route.LengthKm * 1000)}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.items == nil || len(c.items) > 10_000 {
-		c.items = map[string]cachedLeg{} // crude bound; entries are tiny and short-lived
-	}
-	c.items[key] = cachedLeg{leg: leg, at: time.Now()}
 	return leg
 }

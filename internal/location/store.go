@@ -30,6 +30,9 @@ const (
 	keyGeoKeys     = "geo:keys"
 )
 
+// KeySeen is the ZSET of rider -> last time the server heard from them (ms).
+const KeySeen = keySeen
+
 // RegionKey is the GEO key holding one app's riders in one region.
 func RegionKey(appID, region string) string { return keyGeoPrefix + appID + ":" + region }
 

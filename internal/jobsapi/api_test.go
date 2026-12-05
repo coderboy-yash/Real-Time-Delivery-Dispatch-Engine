@@ -180,6 +180,10 @@ func TestAuthAndIsolation(t *testing.T) {
 		if b1["id"] == a1["id"] {
 			t.Error("another app using the same key must get its own job")
 		}
+		other := map[string]any{"pickup": map[string]float64{"lat": 12.9784, "lng": 77.6408}, "drop": order["drop"]}
+		if code, _ := call(t, srv, "POST", "/v1/jobs", skA, other, "Idempotency-Key", "order-1042"); code != http.StatusUnprocessableEntity {
+			t.Errorf("same key, different pickup: %d, want 422 (not the other order's job)", code)
+		}
 	})
 
 	t.Run("revoked key stops working", func(t *testing.T) {

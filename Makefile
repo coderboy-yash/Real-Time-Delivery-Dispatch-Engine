@@ -75,6 +75,10 @@ test: ## Run all Go tests with the race detector
 build: ## Build all Go services into bin/
 	go build -o bin/ ./cmd/...
 
+.PHONY: scenarios
+scenarios: ## Real-life and load scenarios against the running stack (make dev first)
+	go run ./cmd/scenarios
+
 .PHONY: measure
 measure: ## Measure the location pipeline at 200, 600 and 1,000 riders
 	./scripts/measure-locations.sh

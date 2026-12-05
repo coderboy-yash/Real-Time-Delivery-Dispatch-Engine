@@ -195,3 +195,22 @@ func (r *Riders) StatesOf(ctx context.Context, ids []string) (map[string]string,
 func (r *Riders) Send(ctx context.Context, riderID string, payload []byte) error {
 	return r.client.Do(ctx, r.client.B().Publish().Channel(InboxChannel(riderID)).Message(valkey.BinaryString(payload)).Build()).Error()
 }
+
+// LastSeen returns when the server last heard from each rider. Riders
+// missing from the result are offline (silent for 30 s and swept).
+func (r *Riders) LastSeen(ctx context.Context, ids []string) (map[string]time.Time, error) {
+	out := make(map[string]time.Time, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	scores, err := r.client.Do(ctx, r.client.B().Zmscore().Key(location.KeySeen).Member(ids...).Build()).ToArray()
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: last seen: %w", err)
+	}
+	for i, v := range scores {
+		if ms, err := v.AsFloat64(); err == nil {
+			out[ids[i]] = time.UnixMilli(int64(ms))
+		}
+	}
+	return out, nil
+}

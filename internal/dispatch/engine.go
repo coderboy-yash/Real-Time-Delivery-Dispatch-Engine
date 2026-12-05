@@ -34,8 +34,16 @@ type Options struct {
 	Radii       []float64     // search radii in metres, widened in turn (3, 5, 8 km)
 	Candidates  int           // riders ranked by road ETA per attempt (8)
 	RetryEvery  time.Duration // when nobody was found (3s)
-	GiveUpAfter time.Duration // job becomes UNASSIGNED (5 min)
-	FallbackMps float64       // straight-line speed if Valhalla is down (6 m/s)
+	GiveUpAfter time.Duration // job becomes UNASSIGNED (5 min of searching)
+	// A rider on a job who goes silent this long is lost: before pickup the
+	// job goes back to searching; after pickup it is flagged for support.
+	RiderLostAfter time.Duration // 60s
+	WatchEvery     time.Duration // how often active deliveries are checked (10s)
+	// StallAfter: a rider who is online but still hasn't reached pickup this
+	// long after their pickup ETA is replaced (app restarted and lost the
+	// trip, stuck, or ignoring it). Default 15 min.
+	StallAfter  time.Duration
+	FallbackMps float64 // straight-line speed if Valhalla is down (6 m/s)
 	// Strategy: "batch" (default) collects jobs for BatchWindow and assigns
 	// them together optimally (Hungarian); "greedy" offers each job to its
 	// own fastest rider at once (Phase 2). See decision 0008.
@@ -67,6 +75,15 @@ func (o *Options) defaults() {
 	}
 	if o.GiveUpAfter == 0 {
 		o.GiveUpAfter = 5 * time.Minute
+	}
+	if o.RiderLostAfter == 0 {
+		o.RiderLostAfter = 60 * time.Second
+	}
+	if o.StallAfter == 0 {
+		o.StallAfter = 15 * time.Minute
+	}
+	if o.WatchEvery == 0 {
+		o.WatchEvery = 10 * time.Second
 	}
 	if o.FallbackMps == 0 {
 		o.FallbackMps = 6
@@ -112,6 +129,9 @@ type offerExpired struct{ offerID, jobID string }
 
 type heartbeat struct{}
 
+// watchNow checks active deliveries for lost riders at once (tests).
+type watchNow struct{}
+
 func (PartitionsAssigned) isEvent() {}
 func (PartitionsRevoked) isEvent()  {}
 func (JobCreated) isEvent()         {}
@@ -119,10 +139,12 @@ func (JobCancelled) isEvent()       {}
 func (OfferResolved) isEvent()      {}
 func (offerExpired) isEvent()       {}
 func (heartbeat) isEvent()          {}
+func (watchNow) isEvent()           {}
 
 // pending is a job this instance is still working on.
 type pending struct {
 	job      jobs.Job
+	since    time.Time       // searching since (creation, or when its rider was lost)
 	declined map[string]bool // riders who declined or let an offer expire
 	radius   int             // index into Options.Radii
 	nextTry  time.Time
@@ -143,13 +165,16 @@ type request struct {
 // write is refused and this instance drops the partition's work.
 // See docs/decisions/0007.
 type Engine struct {
-	store    *jobs.Store
-	riders   *Riders
-	router   Matrixer
-	log      *slog.Logger
-	opts     Options
-	registry *Registry // optional: console view of instances and events
-	now      func() time.Time
+	store     *jobs.Store
+	riders    *Riders
+	router    Matrixer
+	log       *slog.Logger
+	opts      Options
+	registry  *Registry // optional: console view of instances and events
+	lastWatch time.Time
+	lostSince map[string]time.Time // job -> when its rider was first seen missing
+	alerted   map[string]bool      // jobs already flagged "rider lost after pickup"
+	now       func() time.Time
 
 	inbox   chan request
 	stopped chan struct{}
@@ -205,6 +230,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		case <-tick.C:
 			e.retryDue(ctx)
 			e.heartbeat(ctx)
+			if e.now().Sub(e.lastWatch) >= e.opts.WatchEvery {
+				e.watchActive(ctx)
+			}
 		case <-batch.C:
 			if e.opts.Strategy == StrategyBatch {
 				e.matchBatch(ctx)
@@ -230,6 +258,9 @@ func (e *Engine) handle(ctx context.Context, ev Event) error {
 		return e.onExpired(ctx, ev)
 	case heartbeat:
 		e.heartbeat(ctx)
+		return nil
+	case watchNow:
+		e.watchActive(ctx)
 		return nil
 	}
 	return fmt.Errorf("dispatch: unknown event %T", ev)
@@ -264,7 +295,7 @@ func (e *Engine) onAssigned(ctx context.Context, ev PartitionsAssigned) error {
 		if err != nil {
 			return err
 		}
-		p := &pending{job: j, declined: map[string]bool{}}
+		p := &pending{job: j, since: j.CreatedAt, declined: map[string]bool{}}
 		for _, r := range declined {
 			p.declined[r] = true
 		}
@@ -358,7 +389,7 @@ func (e *Engine) onJobCreated(ctx context.Context, ev JobCreated) error {
 	if job.Status != jobs.Searching {
 		return nil // already handled (redelivered after a restart)
 	}
-	p := &pending{job: job, declined: map[string]bool{}}
+	p := &pending{job: job, since: job.CreatedAt, declined: map[string]bool{}}
 	e.pending[job.ID] = p
 	e.m.jobsReceived.Inc()
 	return e.matchOrQueue(ctx, p)
@@ -453,7 +484,7 @@ func (e *Engine) retryDue(ctx context.Context) {
 		if p.offer != nil || now.Before(p.nextTry) {
 			continue
 		}
-		if now.Sub(p.job.CreatedAt) > e.opts.GiveUpAfter {
+		if now.Sub(p.since) > e.opts.GiveUpAfter {
 			fence, ok := e.fence(p.job.Partition)
 			if !ok {
 				continue
@@ -809,7 +840,7 @@ func short(id string) string {
 
 type engineMetrics struct {
 	jobsReceived, unassigned, degraded, fencedWrites prometheus.Counter
-	offers, rebalances                               *prometheus.CounterVec
+	offers, rebalances, ridersLost                   *prometheus.CounterVec
 	matchSeconds, batchJobs                          prometheus.Histogram
 	partitionsOwned                                  prometheus.Gauge
 }
@@ -826,10 +857,124 @@ func newEngineMetrics(reg prometheus.Registerer) *engineMetrics {
 			[]string{"kind"}),
 		matchSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dispatch_match_seconds",
 			Help: "Time to find, rank and offer a rider.", Buckets: prometheus.ExponentialBuckets(0.002, 2, 12)}),
+		ridersLost: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dispatch_riders_lost_total", Help: "Riders taken off a job (silent before or after pickup, or stalled before pickup)."},
+			[]string{"when"}),
 		partitionsOwned: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dispatch_partitions_owned", Help: "job-events partitions this instance owns."}),
 		batchJobs: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dispatch_batch_jobs",
 			Help: "Jobs solved together per batch.", Buckets: []float64{1, 2, 3, 5, 8, 13, 21, 34, 55}}),
 	}
-	reg.MustRegister(m.jobsReceived, m.unassigned, m.degraded, m.fencedWrites, m.offers, m.rebalances, m.matchSeconds, m.partitionsOwned, m.batchJobs)
+	reg.MustRegister(m.jobsReceived, m.unassigned, m.degraded, m.fencedWrites, m.offers, m.rebalances, m.matchSeconds, m.partitionsOwned, m.batchJobs, m.ridersLost)
 	return m
+}
+
+// watchActive finds riders who vanished mid-job (phone died, app killed,
+// blocked) and acts: before pickup the job goes back to searching so the
+// customer still gets their order; after pickup the order is with the
+// rider, so the job is flagged once for support.
+func (e *Engine) watchActive(ctx context.Context) {
+	e.lastWatch = e.now()
+	parts := make([]int32, 0, len(e.owned))
+	for p := range e.owned {
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		return
+	}
+	active, err := e.store.ActiveDeliveries(ctx, parts)
+	if err != nil {
+		e.log.Warn("watch: list active deliveries failed", "error", err)
+		return
+	}
+	ids := make([]string, 0, len(active))
+	for _, j := range active {
+		ids = append(ids, j.RiderID)
+	}
+	seen, err := e.riders.LastSeen(ctx, ids)
+	if err != nil {
+		e.log.Warn("watch: last seen failed", "error", err)
+		return
+	}
+	if e.lostSince == nil {
+		e.lostSince, e.alerted = map[string]time.Time{}, map[string]bool{}
+	}
+	now := e.now()
+	live := map[string]bool{}
+	for _, j := range active {
+		live[j.ID] = true
+		silent := time.Duration(0)
+		if last, ok := seen[j.RiderID]; ok {
+			silent = now.Sub(last)
+			delete(e.lostSince, j.ID)
+		} else {
+			// Swept from the online set: silent for at least 30 s already.
+			first, ok := e.lostSince[j.ID]
+			if !ok {
+				first = now
+				e.lostSince[j.ID] = now
+			}
+			silent = now.Sub(first) + 30*time.Second
+		}
+		if silent < e.opts.RiderLostAfter {
+			// Online, but not getting to the pickup at all?
+			if j.Status == jobs.Assigned && j.AssignedAt != nil {
+				late := now.Sub(*j.AssignedAt) - time.Duration(j.PickupETAS)*time.Second
+				if late >= e.opts.StallAfter {
+					e.releaseRider(ctx, j, "stalled", fmt.Sprintf("%s has not reached pickup %s after their ETA; finding another rider", j.RiderID, late.Round(time.Second)))
+				}
+			}
+			continue
+		}
+		if j.Status == jobs.PickedUp {
+			if !e.alerted[j.ID] {
+				e.alerted[j.ID] = true
+				e.m.ridersLost.WithLabelValues("after_pickup").Inc()
+				_ = e.store.Note(ctx, j.ID, jobs.PickedUp, fmt.Sprintf("%s has been offline for %s with the order — support should contact them", j.RiderID, silent.Round(time.Second)))
+				e.event(ctx, "rider_lost", fmt.Sprintf("rider %s offline with job …%s (picked up): flagged for support", j.RiderID, short(j.ID)))
+			}
+			continue
+		}
+		e.releaseRider(ctx, j, "before_pickup", fmt.Sprintf("%s went offline for %s before pickup; finding another rider", j.RiderID, silent.Round(time.Second)))
+	}
+	for id := range e.lostSince {
+		if !live[id] {
+			delete(e.lostSince, id)
+		}
+	}
+	for id := range e.alerted {
+		if !live[id] {
+			delete(e.alerted, id)
+		}
+	}
+}
+
+// releaseRider takes a job back from a rider who will not do it (offline,
+// stalled) and offers it to someone else. when labels the metric.
+func (e *Engine) releaseRider(ctx context.Context, j jobs.Job, when, why string) {
+	fence, ok := e.fence(j.Partition)
+	if !ok {
+		return
+	}
+	job, err := e.store.ReleaseRider(ctx, fence, j.ID, j.RiderID, why)
+	switch {
+	case errors.Is(err, jobs.ErrFenced):
+		e.fenced(ctx, j.Partition, "release lost rider")
+		return
+	case errors.Is(err, jobs.ErrConflict):
+		return // it moved on meanwhile (picked up, cancelled)
+	case err != nil:
+		e.log.Warn("watch: release lost rider failed", "job_id", j.ID, "error", err)
+		return
+	}
+	delete(e.lostSince, j.ID)
+	e.m.ridersLost.WithLabelValues(when).Inc()
+	// Free the rider's state, so if their app comes back they start clean.
+	_ = e.riders.SetAvailable(ctx, j.RiderID)
+	_ = e.riders.ReleaseLease(ctx, j.RiderID, j.ID)
+	sendResult(ctx, e.riders, e.log, j.RiderID, "", riderv1.OfferResult_OUTCOME_CANCELLED)
+	e.event(ctx, "rider_lost", fmt.Sprintf("rider %s replaced (%s): job …%s back to searching", j.RiderID, when, short(j.ID)))
+	p := &pending{job: job, since: e.now(), declined: map[string]bool{j.RiderID: true}}
+	e.pending[job.ID] = p
+	if err := e.matchOrQueue(ctx, p); err != nil {
+		e.log.Warn("watch: rematch failed, will retry", "job_id", job.ID, "error", err)
+	}
 }

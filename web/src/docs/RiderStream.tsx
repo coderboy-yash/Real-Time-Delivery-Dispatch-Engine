@@ -97,6 +97,11 @@ export function RiderStreamDocs() {
             <tbody className="text-neutral-300">
               <Row dir="App → Engine" msg="Hello { agent_token }" note="Must be the first message, within 5 s. Token from POST /v1/agents/{id}/token." />
               <Row
+                dir="Engine → App"
+                msg="ActiveTrip { job_id, pickup, drop, stage, pickup_name, drop_name }"
+                note="Right after Hello, only if the rider already has a job (app restarted mid-delivery). Resume it from stage."
+              />
+              <Row
                 dir="App → Engine"
                 msg="LocationUpdate { position, heading_degrees, speed_mps, recorded_at }"
                 note="Every 2–5 s while online."
@@ -117,6 +122,9 @@ export function RiderStreamDocs() {
             </li>
             <li>· Late or duplicate updates never overwrite a newer position</li>
             <li>· Silent for 30 s → rider marked offline</li>
+            <li>· Silent for 60 s before pickup → job taken back and offered to another rider</li>
+            <li>· Online but not at pickup 15 min after the ETA → job offered to another rider</li>
+            <li>· Silent after pickup → job stays with the rider and is flagged for support</li>
             <li>
               · Invalid or expired token → <span className="font-mono">UNAUTHENTICATED</span>; blocked driver →{" "}
               <span className="font-mono">PERMISSION_DENIED</span>

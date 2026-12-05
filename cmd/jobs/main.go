@@ -6,10 +6,11 @@
 //	JOBS_ADDR       HTTP listen address (default 127.0.0.1:8080)
 //	METRICS_ADDR    /metrics and /healthz (default 127.0.0.1:9103)
 //	POSTGRES_DSN    default postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable
+//	DB_MAX_CONNS    Postgres connections (default 32; pgx's own default of 8 queues order bursts)
 //	KAFKA_BROKERS   default localhost:19092
 //	VALHALLA_URL    default http://localhost:8012
 //	VALKEY_ADDR     per-key rate limits (default localhost:16379)
-//	RATE_PER_SEC    requests per second per API key (default 20, bursts of 2x)
+//	RATE_PER_SEC    requests per second per API key (default 100, bursts of 2x)
 //	ALLOW_SIGNUP    open app sign-up via POST /v1/apps (default true: local sandbox)
 //	DISPATCH_SANDBOX_KEY  secret key seeded for the local sandbox app
 //	AGENT_TOKEN_SECRET  signs agent tokens; must match the gateway's (default: dev-only)
@@ -64,10 +65,11 @@ func mainErr() error {
 	addr := env.String("JOBS_ADDR", "127.0.0.1:8080")
 	metricsAddr := env.String("METRICS_ADDR", "127.0.0.1:9103")
 	dsn := env.String("POSTGRES_DSN", DefaultDSN)
+	maxConns := env.Int("DB_MAX_CONNS", 32)
 	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
 	valhallaURL := env.String("VALHALLA_URL", "http://localhost:8012")
 	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
-	ratePerSec := env.Int("RATE_PER_SEC", 20)
+	ratePerSec := env.Int("RATE_PER_SEC", 100) // a platform's backend sends every order through one key
 	allowSignup := env.Bool("ALLOW_SIGNUP", true)
 	sandboxKey := env.String("DISPATCH_SANDBOX_KEY", apps.DevSandboxKey)
 	tokenSecret := env.String("AGENT_TOKEN_SECRET", agents.DevTokenSecret)
@@ -90,7 +92,12 @@ func mainErr() error {
 	if err := jobs.Migrate(ctx, dsn); err != nil {
 		return err
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	poolCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return fmt.Errorf("postgres: %w", err)
+	}
+	poolCfg.MaxConns = int32(maxConns) //nolint:gosec // small configured number
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return fmt.Errorf("postgres: %w", err)
 	}

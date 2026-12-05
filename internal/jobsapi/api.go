@@ -76,6 +76,9 @@ type API struct {
 	trackingSecret []byte
 	trackingPage   string // hosted tracking page; the token goes after "#"
 	legs           legCache
+	quoteLegs      ttlCache[pickupLeg]
+	routeSlots     chan struct{} // bounds background route fills
+	quoteTrips     ttlCache[tripTimes]
 	router         Router
 	matrix         Matrixer // road time matrix for quotes (optional; falls back to estimates)
 	log            *slog.Logger
@@ -109,7 +112,7 @@ func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API 
 	}
 	return &API{trackingSecret: opts.TrackingSecret, trackingPage: opts.TrackingPage, store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
 		agents: opts.Agents, agentSecret: opts.AgentSecret, locations: opts.Locations, riders: opts.Riders,
-		router: router, matrix: opts.Matrix, log: log, area: geo.Bengaluru}
+		router: router, matrix: opts.Matrix, log: log, area: geo.Bengaluru, routeSlots: make(chan struct{}, fillRouteSlots)}
 }
 
 // Handler returns the routes.
@@ -366,18 +369,22 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	}
 	// The road route is nice to have (distance, ETA, drawing it on a map),
 	// not essential: if Valhalla is down the job is still created.
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	route, err := a.router.Route(ctx, pickup, drop, valhalla.CostingMotorcycle)
+	// Checkout never waits on the map: if the road route isn't back quickly
+	// the job is created (and dispatched) now and its route filled in after.
+	// 150 ms covers an idle router (30–60 ms); under a rush it's skipped.
+	ctx, cancel := context.WithTimeout(r.Context(), 150*time.Millisecond)
+	route, routeErr := a.router.Route(ctx, pickup, drop, valhalla.CostingMotorcycle)
 	cancel()
-	if err != nil {
-		a.log.Warn("route for new job failed; creating without route", "error", err)
-	} else {
+	if routeErr == nil {
 		in.RoutePolyline = route.Shape
 		in.RouteDistanceM = int(route.LengthKm * 1000)
 		in.RouteDurationS = int(route.DurationS)
 	}
 
 	job, created, err := a.store.CreateJob(r.Context(), in)
+	if err == nil && created && routeErr != nil {
+		go a.fillRoute(job.ID, pickup, drop)
+	}
 	if err != nil {
 		a.log.Error("create job failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not create job")
@@ -385,6 +392,13 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	}
 	status := http.StatusCreated
 	if !created {
+		// A retry must be the same request. A reused key with a different
+		// pickup or drop is a bug in the caller (two orders, one key):
+		// refuse it instead of silently returning the other order's job.
+		if !samePlace(job.Pickup, pickup) || !samePlace(job.Drop, drop) {
+			writeError(w, http.StatusUnprocessableEntity, "Idempotency-Key was already used for a different job (other pickup or drop)")
+			return
+		}
 		status = http.StatusOK // idempotent replay
 	}
 	writeJSON(w, status, View(job))
@@ -458,4 +472,35 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// samePlace: equal to about a centimetre (coordinates round-trip through float64).
+func samePlace(a, b geo.LatLng) bool {
+	return math.Abs(a.Lat-b.Lat) < 1e-7 && math.Abs(a.Lng-b.Lng) < 1e-7
+}
+
+const fillRouteSlots = 4
+
+// fillRoute adds the road route to a job created without one (routing was
+// slow or down at checkout). Best effort: the job is valid without it.
+// At most fillRouteSlots run at once, so a burst of orders can't flood the
+// router that dispatch also needs for matching.
+func (a *API) fillRoute(jobID string, pickup, drop geo.LatLng) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	select {
+	case a.routeSlots <- struct{}{}:
+		defer func() { <-a.routeSlots }()
+	case <-ctx.Done():
+		a.log.Warn("route for job skipped: router busy", "job_id", jobID)
+		return
+	}
+	route, err := a.router.Route(ctx, pickup, drop, valhalla.CostingMotorcycle)
+	if err != nil {
+		a.log.Warn("route for job still unavailable", "job_id", jobID, "error", err)
+		return
+	}
+	if err := a.store.SetRoute(ctx, jobID, route.Shape, int(route.LengthKm*1000), int(route.DurationS)); err != nil {
+		a.log.Warn("could not save route", "job_id", jobID, "error", err)
+	}
 }

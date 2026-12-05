@@ -398,7 +398,7 @@ function Errors() {
       </table>
       <H2>Rate limits</H2>
       <P>
-        Each key may make <b className="text-neutral-200">20 requests per second</b>, with bursts up to 40. The limit is
+        Each key may make <b className="text-neutral-200">100 requests per second</b>, with bursts up to 200. The limit is
         shared across all Dispatch Engine servers. Over the limit you get <C>429</C> and a <C>Retry-After</C> header
         (seconds).
       </P>

@@ -7,6 +7,8 @@
 //	METRICS_ADDR          /metrics and /healthz (default 127.0.0.1:9101)
 //	KAFKA_BROKERS         comma-separated (default localhost:19092)
 //	VALKEY_ADDR           for rider inboxes (default localhost:16379)
+//	POSTGRES_DSN          read-only lookup of a reconnecting rider's active trip
+//	                      (default the local dev database)
 //	AGENT_TOKEN_SECRET    verifies agent tokens (default: a dev-only secret)
 //	ALLOW_ANONYMOUS       accept Hello{rider_id} without a token, as the sandbox
 //	                      app (default false; local tests only)
@@ -25,6 +27,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valkey-io/valkey-go"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
@@ -33,6 +36,7 @@ import (
 	riderv1 "github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/gen/go/rider/v1"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/gateway"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/config"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/kafka"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/platform/logging"
@@ -53,6 +57,7 @@ func mainErr() error {
 	metricsAddr := env.String("METRICS_ADDR", "127.0.0.1:9101")
 	brokers := kafka.Brokers(env.String("KAFKA_BROKERS", "localhost:19092"))
 	valkeyAddr := env.String("VALKEY_ADDR", "localhost:16379")
+	dsn := env.String("POSTGRES_DSN", "postgres://dispatch:dispatch@localhost:15432/dispatch?sslmode=disable")
 	ratePerSec := env.Int("RIDER_RATE_PER_SEC", 2)
 	burst := env.Int("RIDER_BURST", 4)
 	tokenSecret := env.String("AGENT_TOKEN_SECRET", agents.DevTokenSecret)
@@ -86,6 +91,12 @@ func mainErr() error {
 	}
 	defer vk.Close()
 
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		return fmt.Errorf("postgres: %w", err)
+	}
+	defer pool.Close()
+
 	reg := metrics.NewRegistry()
 	pub := gateway.NewKafkaPublisher(producer, log, reg)
 
@@ -98,6 +109,7 @@ func mainErr() error {
 		Burst:          burst,
 		TokenSecret:    []byte(tokenSecret),
 		Agents:         agents.NewLive(vk),
+		Trips:          gateway.StoreTrips(jobs.NewStore(pool)),
 		AllowAnonymous: allowAnonymous,
 	})
 	if tokenSecret == agents.DevTokenSecret {

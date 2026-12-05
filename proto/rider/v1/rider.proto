@@ -32,6 +32,7 @@ message ConnectResponse {
   oneof payload {
     Offer offer = 1;
     OfferResult offer_result = 2;
+    ActiveTrip active_trip = 3;
   }
 }
 
@@ -97,4 +98,17 @@ message OfferResult {
     OUTCOME_EXPIRED = 2;
     OUTCOME_CANCELLED = 3;
   }
+}
+
+// Sent right after Hello when the rider already has a job — e.g. the app was
+// restarted or reinstalled mid-delivery. The app should resume this trip
+// rather than wait for a new offer.
+message ActiveTrip {
+  string job_id = 1;
+  geo.v1.LatLng pickup = 2;
+  geo.v1.LatLng drop = 3;
+  // The last stage reached; STAGE_UNSPECIFIED means on the way to pickup.
+  TripUpdate.Stage stage = 4;
+  string pickup_name = 5;
+  string drop_name = 6;
 }

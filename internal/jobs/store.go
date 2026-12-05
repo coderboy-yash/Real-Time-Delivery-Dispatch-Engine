@@ -650,3 +650,55 @@ func (s *Store) Purge(ctx context.Context, cutoff time.Time, batch int) (int64, 
 	}
 	return total, nil
 }
+
+// ActiveDeliveries returns jobs with a rider on them (assigned, at pickup,
+// picked up) in these partitions — what the owner watches for lost riders.
+func (s *Store) ActiveDeliveries(ctx context.Context, partitions []int32) ([]Job, error) {
+	return s.listJobs(ctx, `SELECT `+jobColumns+` FROM jobs
+		WHERE status IN ('ASSIGNED', 'AT_PICKUP', 'PICKED_UP') AND partition = ANY($1)`, partitions)
+}
+
+// ReleaseRider puts a job back to SEARCHING because its rider was lost
+// before pickup (app gone silent, blocked). It is the one sanctioned way
+// back from ASSIGNED/AT_PICKUP — never a normal transition — and always
+// leaves the reason in the timeline. Owner-only: ErrFenced if fence is
+// stale; ErrConflict if the job moved on or has another rider.
+func (s *Store) ReleaseRider(ctx context.Context, fence Fence, jobID, riderID, why string) (Job, error) {
+	var job Job
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := checkFence(ctx, tx, fence); err != nil {
+			return err
+		}
+		var err error
+		job, err = scanJob(tx.QueryRow(ctx, `UPDATE jobs
+			SET status = 'SEARCHING', rider_id = NULL, offer_id = NULL, pickup_eta_s = NULL, assigned_at = NULL, updated_at = now()
+			WHERE id = $1 AND rider_id = $2 AND status IN ('ASSIGNED', 'AT_PICKUP') RETURNING `+jobColumns, jobID, riderID))
+		if errors.Is(err, ErrNotFound) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		return addHistory(ctx, tx, jobID, Searching, why)
+	})
+	return job, err
+}
+
+// Note adds a line to a job's timeline without changing it (e.g. an alert).
+func (s *Store) Note(ctx context.Context, jobID string, status Status, detail string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return addHistory(ctx, tx, jobID, status, detail) })
+}
+
+// SetRoute fills in a job's road route if it has none yet.
+func (s *Store) SetRoute(ctx context.Context, jobID, polyline string, distanceM, durationS int) error {
+	_, err := s.pool.Exec(ctx, `UPDATE jobs SET route_polyline = $2, route_distance_m = $3, route_duration_s = $4
+		WHERE id = $1 AND route_polyline IS NULL`, jobID, polyline, distanceM, durationS)
+	return err
+}
+
+// ActiveFor returns the job a rider is on (assigned, at pickup or picked
+// up), or ErrNotFound. Used when a rider app reconnects, so it can resume.
+func (s *Store) ActiveFor(ctx context.Context, riderID string) (Job, error) {
+	return scanJob(s.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM jobs
+		WHERE rider_id = $1 AND status IN ('ASSIGNED', 'AT_PICKUP', 'PICKED_UP') LIMIT 1`, riderID))
+}

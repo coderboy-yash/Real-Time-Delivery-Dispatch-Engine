@@ -278,7 +278,7 @@ func (r *rider) session(ctx context.Context) error {
 				}
 
 			case msg := <-inbox:
-				if err := r.onMessage(ctx, msg, offers, &job, &state, &current, plan, answers, &background); err != nil {
+				if err := r.onMessage(ctx, msg, offers, &job, &state, &current, &waitUntil, plan, answers, &background); err != nil {
 					return err
 				}
 
@@ -289,11 +289,31 @@ func (r *rider) session(ctx context.Context) error {
 	}
 }
 
-// onMessage handles an offer or an offer result from dispatch.
+// onMessage handles an offer, an offer result, or a trip to resume.
 func (r *rider) onMessage(ctx context.Context, msg *riderv1.ConnectResponse, offers map[string]*riderv1.Offer,
-	job **activeJob, state *mode, current **trip, plan func(*geo.LatLng), answers chan<- answer, background *sync.WaitGroup,
+	job **activeJob, state *mode, current **trip, waitUntil *time.Time, plan func(*geo.LatLng), answers chan<- answer, background *sync.WaitGroup,
 ) error {
 	switch m := msg.GetPayload().(type) {
+	case *riderv1.ConnectResponse_ActiveTrip:
+		// Reconnected mid-delivery (the session's state was lost): carry on.
+		t := m.ActiveTrip
+		*job = &activeJob{
+			jobID:  t.GetJobId(),
+			pickup: geo.LatLng{Lat: t.GetPickup().GetLat(), Lng: t.GetPickup().GetLng()},
+			drop:   geo.LatLng{Lat: t.GetDrop().GetLat(), Lng: t.GetDrop().GetLng()},
+		}
+		*current = nil
+		switch t.GetStage() {
+		case riderv1.TripUpdate_STAGE_PICKED_UP:
+			*state = toDrop
+			plan(&(*job).drop)
+		case riderv1.TripUpdate_STAGE_ARRIVED_AT_PICKUP:
+			*state, *waitUntil = atPickup, time.Now().Add(r.scaled(10, time.Second))
+		default:
+			*state = toPickup
+			plan(&(*job).pickup)
+		}
+
 	case *riderv1.ConnectResponse_Offer:
 		offer := m.Offer
 		offers[offer.GetOfferId()] = offer

@@ -24,7 +24,7 @@ func TestForbiddenTransitions(t *testing.T) {
 		{PickedUp, Cancelled},  // the item is already with the rider
 		{Delivered, Searching}, // final
 		{Cancelled, Searching}, // final
-		{Assigned, Searching},  // an accepted job is not put back silently
+		{Assigned, Searching},  // not a normal transition: only Store.ReleaseRider (rider lost), with a reason
 	}
 	for _, f := range forbidden {
 		if CanTransition(f[0], f[1]) {

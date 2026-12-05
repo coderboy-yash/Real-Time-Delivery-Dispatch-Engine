@@ -253,12 +253,19 @@ async function placeOrder(body) {
   });
   const id = "ON" + randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
   // Deliver from the chosen dark store; the customer sees "OrderNow", not the store.
-  const job = await dispatch.createJob({
-    pickup: { lat: store.location.lat, lng: store.location.lng, name: "OrderNow", ref: store.id },
-    drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer" },
-    orderId: id,
-  });
-  const link = await dispatch.createTrackingLink(job.id);
+  let job;
+  try {
+    job = await dispatch.createJob({
+      pickup: { lat: store.location.lat, lng: store.location.lng, name: "OrderNow", ref: store.id },
+      drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer" },
+      orderId: id,
+    });
+  } catch (e) {
+    for (const i of want) stock[store.id][i.id] += i.qty; // no delivery, no sale: back on the shelf
+    save("stock.json", stock);
+    throw e;
+  }
+  const link = await dispatch.createTrackingLink(job.id).catch(() => ({ token: null })); // fetched again later if it failed
   const order = { id, lines, bill: billFor(lines), etaMin: full.etaMin, address: { label: a.label ?? "", text: a.text ?? "" }, store: store.id, jobId: job.id, trackingToken: link.token, placedAt: new Date().toISOString() };
   orders.push(order);
   save("orders.json", orders);
@@ -267,6 +274,10 @@ async function placeOrder(body) {
 }
 
 async function view(o) {
+  if (!o.trackingToken) {
+    o.trackingToken = (await dispatch.createTrackingLink(o.jobId).catch(() => ({ token: null }))).token;
+    if (o.trackingToken) save("orders.json", orders);
+  }
   let status = null;
   try {
     status = (await dispatch.getJob(o.jobId)).status;
@@ -315,7 +326,7 @@ http
       return Array.isArray(out) ? send(res, out[0], out[1]) : send(res, 200, out);
     } catch (e) {
       if (e instanceof HttpError) return send(res, e.status, { error: e.message });
-      if (e instanceof DispatchError) return send(res, e.status === 409 ? 409 : 502, { error: e.message });
+      if (e instanceof DispatchError) return send(res, e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429 ? e.status : 502, { error: e.message });
       console.error(e);
       send(res, 500, { error: "something went wrong" });
     }

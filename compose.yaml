@@ -139,8 +139,9 @@ services:
     volumes:
       - ./data/valhalla:/data/valhalla:ro
     # 512 MB was enough for single routes but was OOM-killed by a 40 x 15
-    # travel-time matrix on 4 worker threads (found in Phase 3).
-    mem_limit: 1g
+    # travel-time matrix on 4 worker threads (found in Phase 3). 1 GB filled
+    # up under a 300-order rush plus quotes (scenario run 4): 1.5 GB.
+    mem_limit: 1536m
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8002/status"]

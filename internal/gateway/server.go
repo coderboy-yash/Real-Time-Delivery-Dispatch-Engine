@@ -45,6 +45,7 @@ type AgentChecker interface {
 type Options struct {
 	TokenSecret    []byte        // verifies agent tokens; required unless only anonymous riders are allowed
 	Agents         AgentChecker  // blocked drivers + live display details (optional)
+	Trips          TripFinder    // a reconnecting rider's job in progress, to resume (optional)
 	AllowAnonymous bool          // accept Hello{rider_id} without a token, as the sandbox app (dev/tests only)
 	HelloTimeout   time.Duration // how long a new stream has to say Hello (5s)
 	MaxFuture      time.Duration // reject fixes dated further ahead (30s; clock skew)
@@ -125,6 +126,9 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 	inbox := s.inboxes.Register(riderID)
 	defer s.inboxes.Unregister(riderID, inbox)
 	log.Debug("rider connected")
+	if err := s.resume(ctx, log, stream, riderID); err != nil {
+		return err
+	}
 
 	// Recv blocks, so it runs in its own goroutine; the loop below can then
 	// also react to shutdown. The goroutine ends when the stream ends.
@@ -171,6 +175,28 @@ func (s *Server) Connect(stream riderv1.RiderService_ConnectServer) error {
 			s.m.delivered.Inc()
 		}
 	}
+}
+
+// resume tells a rider who already has a job about it (the app restarted
+// mid-delivery and lost its state). A failed lookup is only logged: the
+// rider stays connected, and the dispatch watchdog catches a stalled trip.
+func (s *Server) resume(ctx context.Context, log *slog.Logger, stream riderv1.RiderService_ConnectServer, riderID string) error {
+	if s.opts.Trips == nil {
+		return nil
+	}
+	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+	trip, err := s.opts.Trips.ActiveTrip(lookup, riderID)
+	cancel()
+	if err != nil {
+		log.Warn("could not look up active trip", "error", err)
+		return nil
+	}
+	if trip == nil {
+		return nil
+	}
+	log.Info("rider reconnected mid-trip; resuming", "job_id", trip.GetJobId(), "stage", trip.GetStage().String())
+	s.m.delivered.Inc()
+	return stream.Send(&riderv1.ConnectResponse{Payload: &riderv1.ConnectResponse_ActiveTrip{ActiveTrip: trip}})
 }
 
 // awaitHello waits for the first message and authenticates the rider:

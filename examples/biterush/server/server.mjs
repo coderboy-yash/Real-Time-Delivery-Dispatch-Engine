@@ -205,6 +205,10 @@ function publicRestaurant(r, withMenu) {
 }
 
 async function orderView(o) {
+  if (!o.trackingToken) {
+    o.trackingToken = (await dispatch.createTrackingLink(o.jobId).catch(() => ({ token: null }))).token;
+    if (o.trackingToken) db.save("orders");
+  }
   let status = null;
   try {
     status = (await dispatch.getJob(o.jobId)).status;
@@ -251,8 +255,9 @@ async function placeOrder(body) {
     drop: { lat: a.lat, lng: a.lng, name: a.label || "Customer" },
     orderId: id,
   });
-  // ...and let the customer watch it.
-  const link = await dispatch.createTrackingLink(job.id);
+  // ...and let the customer watch it. A job exists now: never lose the order
+  // over the tracking link — fetch it again later if this fails.
+  const link = await dispatch.createTrackingLink(job.id).catch(() => ({ token: null }));
   const order = {
     id,
     restaurant: { id: r.id, name: r.name, area: r.area, location: r.location, prepMin: r.prepMin, kind: r.art?.kind },
@@ -464,7 +469,9 @@ http
       return Array.isArray(out) ? send(res, out[0], out[1]) : send(res, 200, out);
     } catch (e) {
       if (e instanceof HttpError) return send(res, e.status, { error: e.message });
-      if (e instanceof DispatchError) return send(res, e.status === 409 ? 409 : 502, { error: e.message });
+      // The engine's own verdicts (422 bad address, 409 too late to cancel) go
+      // to the customer as they are; its outages are ours to apologise for.
+      if (e instanceof DispatchError) return send(res, e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429 ? e.status : 502, { error: e.message });
       console.error(e);
       send(res, 500, { error: "something went wrong" });
     }

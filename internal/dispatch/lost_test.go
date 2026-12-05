@@ -1,0 +1,131 @@
+package dispatch
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/jobs"
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/location"
+)
+
+// Real life: a rider accepts, then their phone dies. Before pickup the job
+// must go back to searching and reach another rider; after pickup it can't
+// (the order is with them), so it is flagged for support.
+func TestLostRider(t *testing.T) {
+	lostPos := geo.LatLng{Lat: 12.9718, Lng: 77.6413}
+	sparePos := geo.LatLng{Lat: 12.9740, Lng: 77.6440}
+	router := &fakeRouter{times: map[geo.LatLng]float64{lostPos: 30, sparePos: 200}}
+	e := setup(t, router, Options{OfferTTL: time.Minute, Strategy: StrategyGreedy, RiderLostAfter: 20 * time.Millisecond, WatchEvery: time.Hour})
+	ev := 0
+	eventID := func() string { ev++; return "lost-ev-" + string(rune('a'+ev)) }
+	goOffline := func(rider string) {
+		t.Helper()
+		if err := e.vk.Do(e.ctx, e.vk.B().Zrem().Key(location.KeySeen).Member(rider).Build()).Error(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := func(jobID string) string {
+		h, _ := e.store.History(e.ctx, jobID)
+		var b strings.Builder
+		for _, x := range h {
+			b.WriteString(x.Detail + "\n")
+		}
+		return b.String()
+	}
+
+	e.placeRider(t, "lost", lostPos)
+	e.placeRider(t, "spare", sparePos)
+	job := e.newJob(t, pickup)
+	offer := e.openOffer(t, job.ID)
+	if offer.RiderID != "lost" {
+		t.Fatalf("offered to %s, want lost (fastest)", offer.RiderID)
+	}
+	e.respond(t, eventID(), offer, true)
+
+	t.Run("lost before pickup: back to searching, offered to another rider", func(t *testing.T) {
+		goOffline("lost")
+		if err := e.engine.Handle(e.ctx, watchNow{}); err != nil {
+			t.Fatal(err)
+		}
+		next := e.openOffer(t, job.ID)
+		if next.RiderID != "spare" {
+			t.Fatalf("re-offered to %s, want spare", next.RiderID)
+		}
+		if !strings.Contains(history(job.ID), "lost went offline") {
+			t.Errorf("timeline should say why:\n%s", history(job.ID))
+		}
+		if e.state(t, "lost") != "" {
+			t.Error("the lost rider should be freed (state cleared)")
+		}
+		e.respond(t, eventID(), next, true)
+	})
+
+	t.Run("lost after pickup: flagged once, not reassigned", func(t *testing.T) {
+		for _, st := range []jobs.TripStage{jobs.ArrivedAtPickup, jobs.PickedUpStage} {
+			if err := e.answer.Handle(e.ctx, TripProgressed{EventID: eventID(), RiderID: "spare", JobID: job.ID, Stage: st}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		goOffline("spare")
+		for i := 0; i < 2; i++ {
+			if err := e.engine.Handle(e.ctx, watchNow{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, _ := e.store.Get(e.ctx, job.ID)
+		if got.Status != jobs.PickedUp || got.RiderID != "spare" {
+			t.Fatalf("after pickup the job stays with its rider: %s %s", got.Status, got.RiderID)
+		}
+		if n := strings.Count(history(job.ID), "support should contact"); n != 1 {
+			t.Errorf("flagged %d times, want once:\n%s", n, history(job.ID))
+		}
+	})
+}
+
+// Real life: the rider's app restarted and lost the trip, or they are stuck.
+// They stay online, so the silence check never fires — but long after their
+// pickup ETA they still haven't arrived, so the job goes to someone else.
+func TestStalledRider(t *testing.T) {
+	slowPos := geo.LatLng{Lat: 12.9718, Lng: 77.6413}
+	sparePos := geo.LatLng{Lat: 12.9740, Lng: 77.6440}
+	router := &fakeRouter{times: map[geo.LatLng]float64{slowPos: 30, sparePos: 200}}
+	e := setup(t, router, Options{OfferTTL: 2 * time.Hour, Strategy: StrategyGreedy, RiderLostAfter: 3 * time.Hour, StallAfter: 15 * time.Minute, WatchEvery: time.Hour})
+
+	e.placeRider(t, "slow", slowPos)
+	e.placeRider(t, "spare", sparePos)
+	job := e.newJob(t, pickup)
+	offer := e.openOffer(t, job.ID)
+	if offer.RiderID != "slow" {
+		t.Fatalf("offered to %s, want slow (fastest)", offer.RiderID)
+	}
+	e.respond(t, "stall-ev-1", offer, true)
+
+	// Still within ETA + 15 min: nothing happens.
+	if err := e.engine.Handle(e.ctx, watchNow{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.store.Get(e.ctx, job.ID); got.RiderID != "slow" {
+		t.Fatalf("job moved to %q too early", got.RiderID)
+	}
+
+	// 20 minutes later, still not at pickup, still online.
+	later := time.Now().Add(20 * time.Minute)
+	e.engine.now = func() time.Time { return later }
+	if err := e.engine.Handle(e.ctx, watchNow{}); err != nil {
+		t.Fatal(err)
+	}
+	next := e.openOffer(t, job.ID)
+	if next.RiderID != "spare" {
+		t.Fatalf("re-offered to %s, want spare", next.RiderID)
+	}
+	h, _ := e.store.History(e.ctx, job.ID)
+	var b strings.Builder
+	for _, x := range h {
+		b.WriteString(x.Detail + "\n")
+	}
+	if !strings.Contains(b.String(), "has not reached pickup") {
+		t.Errorf("timeline should say why:\n%s", b.String())
+	}
+}

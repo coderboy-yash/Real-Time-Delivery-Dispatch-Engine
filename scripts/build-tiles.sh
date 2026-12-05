@@ -45,11 +45,15 @@ docker run --rm \
   -v "$VALHALLA_DIR:/data/valhalla" \
   "$VALHALLA_IMAGE" \
   bash -euo pipefail -c "
+    # Tile cache is PER WORKER THREAD. The default (1 GB each) let 4 threads
+    # outgrow the 1 GB container and thrash; the whole Bengaluru tileset is
+    # under 100 MB, so 128 MB per thread holds all of it.
     valhalla_build_config \
       --mjolnir-tile-dir /data/valhalla/tiles \
       --mjolnir-tile-extract /data/valhalla/tiles.tar \
       --mjolnir-admin /data/valhalla/admins.sqlite \
       --mjolnir-concurrency 4 \
+      --mjolnir-max-cache-size 134217728 \
       > /data/valhalla/valhalla.json
     valhalla_build_admins -c /data/valhalla/valhalla.json /data/osm/$AREA_NAME.osm.pbf
     valhalla_build_tiles  -c /data/valhalla/valhalla.json /data/osm/$AREA_NAME.osm.pbf

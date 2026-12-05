@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/geo"
@@ -63,72 +64,62 @@ func (a *API) quote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "drop must be inside the service area (Bengaluru)")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-
 	app := callerOf(r).App.ID
 	pickups := make([]geo.LatLng, len(req.Pickups))
-	quotes := make([]Quote, len(req.Pickups))
-	riderIdx := map[geo.LatLng]int{} // unique rider positions -> matrix row
-	var riderPos []geo.LatLng
-	near := make([][]int, len(req.Pickups)) // per pickup: rows of its nearby riders
 	for i, p := range req.Pickups {
 		pickups[i] = geo.LatLng{Lat: p.Lat, Lng: p.Lng}
-		quotes[i] = Quote{Ref: p.Ref, Pickup: Point{p.Lat, p.Lng}}
-		if !a.area.Contains(pickups[i]) || a.riders == nil {
+	}
+
+	// Two independent parts, computed at the same time and each cached:
+	// pickup -> drop road times (stable: minutes), and how soon a free
+	// rider reaches each pickup (live: seconds).
+	var trips tripTimes
+	var tripErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		trips, tripErr = a.tripTimes(pickups, drop)
+	}()
+	legs := make([]pickupLeg, len(pickups))
+	var wg sync.WaitGroup
+	var legErr error
+	var legMu sync.Mutex
+	for i, p := range pickups {
+		if !a.area.Contains(p) || a.riders == nil {
 			continue
 		}
-		cands, err := a.riders.Nearby(ctx, app, pickups[i], quoteRadiusM, quoteRidersEach, nil)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "rider positions unavailable; retry")
-			return
-		}
-		quotes[i].RidersNearby = len(cands)
-		for _, c := range cands {
-			row, ok := riderIdx[c.Pos]
-			if !ok {
-				row = len(riderPos)
-				riderIdx[c.Pos] = row
-				riderPos = append(riderPos, c.Pos)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			leg, err := a.pickupLeg(app, p)
+			legMu.Lock()
+			defer legMu.Unlock()
+			if err != nil {
+				legErr = err
+				return
 			}
-			near[i] = append(near[i], row)
-		}
+			legs[i] = leg
+		}()
+	}
+	wg.Wait()
+	<-done
+	if legErr != nil {
+		writeError(w, http.StatusServiceUnavailable, "rider positions unavailable; retry")
+		return
+	}
+	if tripErr != nil {
+		writeError(w, http.StatusInternalServerError, "could not estimate trips")
+		return
 	}
 
-	// Road times: riders -> pickups, and pickups -> drop (two matrix calls).
-	var toPickup [][]float64
-	var errA, errB error
-	if len(riderPos) > 0 && a.matrix != nil {
-		toPickup, errA = a.matrix.Matrix(ctx, riderPos, pickups, valhalla.CostingMotorcycle)
-	}
-	var toDrop [][]float64
-	if a.matrix != nil {
-		toDrop, errB = a.matrix.Matrix(ctx, pickups, []geo.LatLng{drop}, valhalla.CostingMotorcycle)
-	}
-	estimated := a.matrix == nil || errA != nil || errB != nil
-
-	for i := range quotes {
+	quotes := make([]Quote, len(req.Pickups))
+	for i, p := range req.Pickups {
 		q := &quotes[i]
-		q.Estimated = estimated
-		trip := geo.DistanceMeters(pickups[i], drop) * 1.35 / fallbackSpeedMPS // estimate unless routed
-		if errB == nil && toDrop != nil && toDrop[i][0] >= 0 {
-			trip = toDrop[i][0]
-		}
-		q.TripS = int(math.Round(trip))
-		best := math.Inf(1)
-		for _, row := range near[i] {
-			t := -1.0
-			if errA == nil && toPickup != nil {
-				t = toPickup[row][i]
-			}
-			if t < 0 {
-				t = geo.DistanceMeters(riderPos[row], pickups[i]) * 1.35 / fallbackSpeedMPS
-			}
-			best = math.Min(best, t)
-		}
-		if !math.IsInf(best, 1) {
-			p, e := int(math.Round(best)), int(math.Round(best+trip))
-			q.PickupEtaS, q.EtaS = &p, &e
+		*q = Quote{Ref: p.Ref, Pickup: Point{p.Lat, p.Lng}, RidersNearby: legs[i].riders, Estimated: trips.estimated || legs[i].estimated}
+		q.TripS = int(math.Round(trips.s[i]))
+		if legs[i].riders > 0 {
+			pe, e := int(math.Round(legs[i].bestS)), int(math.Round(legs[i].bestS+trips.s[i]))
+			q.PickupEtaS, q.EtaS = &pe, &e
 			q.Deliverable = true
 		}
 	}
@@ -143,4 +134,102 @@ func (a *API) quote(w http.ResponseWriter, r *http.Request) {
 		return *quotes[i].EtaS < *quotes[j].EtaS
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"quotes": quotes})
+}
+
+// Cache lifetimes for quotes. Rider positions change every few seconds, so
+// "how soon can a rider reach this store" is kept briefly; a store-to-door
+// road time hardly changes. Fallback estimates are kept only a moment, so
+// real road times come back as soon as routing recovers.
+const (
+	pickupLegTTL = 15 * time.Second
+	tripTTL      = 10 * time.Minute
+	estimateTTL  = 5 * time.Second
+	quoteRouting = 1500 * time.Millisecond // then straight-line estimates
+)
+
+type pickupLeg struct {
+	riders    int     // free riders of the app within the radius
+	bestS     float64 // the fastest one to the pickup, by road (valid if riders > 0)
+	estimated bool
+}
+
+type tripTimes struct {
+	s         []float64 // per pickup: seconds to the drop
+	estimated bool
+}
+
+// pickupLeg finds the app's free riders near a pickup and how soon the
+// fastest could be there. Cached per app and place.
+func (a *API) pickupLeg(app string, p geo.LatLng) (pickupLeg, error) {
+	return a.quoteLegs.get(app+"|"+cellKey(p.Lat, p.Lng), func() (pickupLeg, time.Duration, error) {
+		// Not the caller's context: other quotes may be waiting on this.
+		ctx, cancel := context.WithTimeout(context.Background(), quoteRouting)
+		defer cancel()
+		cands, err := a.riders.Nearby(ctx, app, p, quoteRadiusM, quoteRidersEach, nil)
+		if err != nil {
+			return pickupLeg{}, 0, err
+		}
+		leg := pickupLeg{riders: len(cands), bestS: math.Inf(1)}
+		if len(cands) == 0 {
+			return leg, pickupLegTTL, nil
+		}
+		from := make([]geo.LatLng, len(cands))
+		for i, c := range cands {
+			from[i] = c.Pos
+		}
+		var m [][]float64
+		if a.matrix != nil {
+			m, err = a.matrix.Matrix(ctx, from, []geo.LatLng{p}, valhalla.CostingMotorcycle)
+		}
+		leg.estimated = a.matrix == nil || err != nil
+		for i, pos := range from {
+			t := -1.0
+			if !leg.estimated && m[i][0] >= 0 {
+				t = m[i][0]
+			}
+			if t < 0 {
+				t = straightLineS(pos, p)
+			}
+			leg.bestS = math.Min(leg.bestS, t)
+		}
+		if leg.estimated {
+			return leg, estimateTTL, nil
+		}
+		return leg, pickupLegTTL, nil
+	})
+}
+
+// tripTimes is the road time from each pickup to the drop: one matrix call,
+// cached per set of pickups and the drop's ~110 m area.
+func (a *API) tripTimes(pickups []geo.LatLng, drop geo.LatLng) (tripTimes, error) {
+	key := areaKey(drop.Lat, drop.Lng)
+	for _, p := range pickups {
+		key += "|" + cellKey(p.Lat, p.Lng)
+	}
+	return a.quoteTrips.get(key, func() (tripTimes, time.Duration, error) {
+		out := tripTimes{s: make([]float64, len(pickups))}
+		var m [][]float64
+		var err error
+		if a.matrix != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), quoteRouting)
+			m, err = a.matrix.Matrix(ctx, pickups, []geo.LatLng{drop}, valhalla.CostingMotorcycle)
+			cancel()
+		}
+		out.estimated = a.matrix == nil || err != nil
+		for i, p := range pickups {
+			out.s[i] = straightLineS(p, drop)
+			if !out.estimated && m[i][0] >= 0 {
+				out.s[i] = m[i][0]
+			}
+		}
+		if out.estimated {
+			return out, estimateTTL, nil
+		}
+		return out, tripTTL, nil
+	})
+}
+
+// straightLineS estimates road time from distance when routing is unavailable.
+func straightLineS(a, b geo.LatLng) float64 {
+	return geo.DistanceMeters(a, b) * 1.35 / fallbackSpeedMPS
 }

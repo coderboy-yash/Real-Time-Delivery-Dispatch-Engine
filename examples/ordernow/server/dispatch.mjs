@@ -10,26 +10,46 @@ export class DispatchError extends Error {
   }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export class Dispatch {
   constructor({ baseUrl, secretKey }) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.secretKey = secretKey;
   }
 
+  /** Calls the API, retrying what is safe to retry: rate limits (429, after
+   *  Retry-After), server errors and network failures — up to 3 attempts
+   *  with backoff. Every call here is safe to repeat: job creation carries
+   *  an Idempotency-Key, the rest are reads or idempotent. */
   async #call(method, path, body, headers = {}) {
-    const res = await fetch(this.baseUrl + path, {
-      method,
-      headers: {
-        ...(this.secretKey ? { Authorization: `Bearer ${this.secretKey}` } : {}),
-        ...(body ? { "Content-Type": "application/json" } : {}),
-        ...headers,
-      },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(5000),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new DispatchError(res.status, data.error ?? `HTTP ${res.status}`);
-    return data;
+    let lastError;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      let res;
+      try {
+        res = await fetch(this.baseUrl + path, {
+          method,
+          headers: {
+            ...(this.secretKey ? { Authorization: `Bearer ${this.secretKey}` } : {}),
+            ...(body ? { "Content-Type": "application/json" } : {}),
+            ...headers,
+          },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch (e) {
+        lastError = new DispatchError(503, `Dispatch Engine unreachable: ${e.message}`);
+        await sleep(250 * 2 ** attempt);
+        continue;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return data;
+      lastError = new DispatchError(res.status, data.error ?? `HTTP ${res.status}`);
+      if (res.status !== 429 && res.status < 500) throw lastError; // the request itself is wrong: don't retry
+      const retryAfter = Number(res.headers.get("Retry-After"));
+      await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 250 * 2 ** attempt);
+    }
+    throw lastError;
   }
 
   /** Sandbox sign-up: registers an app and returns its keys (shown once). */
