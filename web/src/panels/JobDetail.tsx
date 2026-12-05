@@ -1,12 +1,12 @@
 import { useState } from "react";
 import type { Job } from "../live/messages";
 import { Panel } from "../ui/Panel";
-import { StatusChip } from "./JobsPanel";
+import { StatusChip } from "./StatusChip";
 
 const CANCELLABLE = ["SEARCHING", "OFFERED", "ASSIGNED", "AT_PICKUP"];
 
 /** One job: the assignment procedure step by step, with timings. */
-export function JobDetail(props: { job: Job | null; onClose: () => void }) {
+export function JobDetail(props: { job: Job | null; onClose: () => void; readOnly?: boolean }) {
   const [cancelling, setCancelling] = useState(false);
   const job = props.job;
 
@@ -71,7 +71,7 @@ export function JobDetail(props: { job: Job | null; onClose: () => void }) {
             ))}
           </ol>
 
-          {CANCELLABLE.includes(job.status) && (
+          {!props.readOnly && CANCELLABLE.includes(job.status) && (
             <button
               onClick={cancel}
               disabled={cancelling}

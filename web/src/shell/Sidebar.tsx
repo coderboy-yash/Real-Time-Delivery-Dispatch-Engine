@@ -3,18 +3,15 @@ import type { Page } from "../lib/useHashRoute";
 
 const NAV: { group: string; items: { page: Page; label: string; icon: ReactNode }[] }[] = [
   {
-    group: "Operations",
+    group: "Engine",
     items: [
-      { page: "live", label: "Live operations", icon: <MapIcon /> },
-      { page: "system", label: "System", icon: <PulseIcon /> },
+      { page: "platform", label: "Platform", icon: <PulseIcon /> },
+      { page: "clients", label: "Clients", icon: <KeyIcon /> },
     ],
   },
   {
-    group: "Platform",
-    items: [
-      { page: "partner", label: "Partner Console", icon: <KeyIcon /> },
-      { page: "docs", label: "Docs", icon: <CodeIcon /> },
-    ],
+    group: "Developers",
+    items: [{ page: "docs", label: "Docs", icon: <CodeIcon /> }],
   },
 ];
 
@@ -34,7 +31,7 @@ export function Sidebar(props: { page: Page }) {
           <div key={g.group} className="flex flex-col gap-0.5">
             <div className="px-2.5 pb-1 text-[10px] uppercase tracking-[0.1em] text-neutral-600">{g.group}</div>
             {g.items.map((item) => {
-              const active = item.page === props.page;
+              const active = item.page === props.page || (item.page === "clients" && props.page === "partner");
               return (
                 <a
                   key={item.page}
@@ -76,15 +73,6 @@ function Logo() {
     <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
       <path d="M13 2 22.5 7.5v11L13 24 3.5 18.5v-11Z" fill="none" stroke="#ef4444" strokeWidth="1.6" />
       <circle cx="13" cy="13" r="3" fill="#ef4444" />
-    </svg>
-  );
-}
-
-function MapIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
-      <path d="M1.5 3.5 5.5 2l5 1.5 4-1.5v10.5l-4 1.5-5-1.5-4 1.5Z" />
-      <path d="M5.5 2v10.5M10.5 3.5V14" />
     </svg>
   );
 }

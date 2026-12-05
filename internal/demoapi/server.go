@@ -57,6 +57,7 @@ type Server struct {
 	sim       SimulatorControl // nil: simulator controls disabled
 	jobs      *JobsProxy       // nil: job controls disabled
 	cluster   *Cluster         // nil: failure demos disabled
+	clients   *Clients         // nil: clients view disabled
 	// shutdown is cancelled when the HTTP server shuts down. WebSocket
 	// connections are long-lived and http.Server.Shutdown does not wait for
 	// or close them, so each one watches this context and closes itself.
@@ -71,6 +72,7 @@ type Options struct {
 	Simulator SimulatorControl // optional
 	Jobs      *JobsProxy       // optional
 	Cluster   *Cluster         // optional
+	Clients   *Clients         // optional: operator's view of client platforms
 }
 
 // SimulatorControl changes the simulated fleet.
@@ -96,6 +98,7 @@ func New(shutdown context.Context, log *slog.Logger, opts Options) *Server {
 		sim:       opts.Simulator,
 		jobs:      opts.Jobs,
 		cluster:   opts.Cluster,
+		clients:   opts.Clients,
 		shutdown:  shutdown,
 	}
 }
@@ -115,6 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", s.handleCancelJob)
 	mux.HandleFunc("POST /api/dispatch/{id}/{action}", s.handleDispatchSignal)
+	mux.HandleFunc("GET /api/clients", s.handleClients)
+	mux.HandleFunc("GET /api/clients/{id}", s.handleClient)
+	mux.HandleFunc("GET /api/clients/{id}/jobs/{job}", s.handleClientJob)
 	return mux
 }
 

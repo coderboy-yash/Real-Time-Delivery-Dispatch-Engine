@@ -29,19 +29,24 @@ make web-install      # UI dependencies
 make dev              # gateway, location, simulator, demo API, UI -> http://localhost:5173
 ```
 
-In the console (Live operations):
+Then:
 
-1. Pick a fleet size in **Sandbox fleet** (100 – 1,000 riders).
-2. Click **+ New job**, click the map for the **pickup**, click again for the
-   **drop**, press **Dispatch** — and watch a rider get offered the job,
-   accept, drive to the pickup and on to the drop, with a step-by-step
-   timeline.
-3. Or turn on **Auto-create jobs** (5 – 30 per minute) to see the whole city
-   working.
-4. In **Dispatch cluster**, press **Kill** on an instance: within ~10 s its
-   zones (hexagons on the map) change colour as the others take over, and
-   jobs keep flowing. **Pause** one for over 10 s and **Resume** it to see
-   it lose its zones.
+- **BiteRush** (food, http://localhost:5175) and **OrderNow** (quick commerce,
+  http://localhost:5176) are two independent platforms on the one engine.
+  Order something and follow the rider on the tracking map; their admins
+  hold their restaurants, stores, menus and riders.
+- **Dispatch console** (http://localhost:5173) is the engine's side:
+  - **Platform**: health of Kafka, Valkey, PostgreSQL, Valhalla and the
+    services; throughput; the dispatch cluster. Press **Kill** on a dispatch
+    instance and within ~10 s the others take over its zones; **Pause** one
+    past 10 s and **Resume** it to see its stale writes refused (fencing).
+  - **Clients**: pick BiteRush or OrderNow to see what the engine holds for
+    it: API keys, riders online and their state, jobs with their timelines.
+  - **Docs**: integration guide and API reference.
+
+`make scenarios` runs real-life checks against the running stack: retry
+storms, a rider vanishing mid-job, cancel races, quote and tracking bursts,
+two platforms at once, a 300-order rush, and database invariants.
 
 Other useful commands: `make check-valhalla` (a real route and travel-time
 matrix in Bengaluru), `make test` (all tests, including end-to-end tests that

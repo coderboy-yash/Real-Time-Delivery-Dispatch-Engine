@@ -29,6 +29,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/agents"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/apps"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/demoapi"
 	"github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/internal/dispatch"
@@ -229,6 +230,7 @@ func mainErr() error {
 
 	api := demoapi.New(wsShutdown, log, demoapi.Options{
 		Version: version, Hub: hub, Simulator: sim, Jobs: demoapi.NewJobsProxy(jobsURL, sandboxKey), Cluster: cluster,
+		Clients: &demoapi.Clients{Pool: pool, Apps: apps.NewStore(pool), Jobs: jobStore, Locations: store, Riders: riderStates, Agents: agents.NewLive(vk)},
 	})
 	srv := &http.Server{
 		Handler:           api.Handler(),

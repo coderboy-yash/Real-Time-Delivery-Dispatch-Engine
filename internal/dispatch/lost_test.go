@@ -129,3 +129,29 @@ func TestStalledRider(t *testing.T) {
 		t.Errorf("timeline should say why:\n%s", b.String())
 	}
 }
+
+// Real life: the router was saturated, the engine was busy for longer than
+// the expiry timer would wait, and the timer's event was dropped. The
+// periodic sweep must still expire the offer and move the job on.
+func TestLostExpiryTimerIsSwept(t *testing.T) {
+	aPos := geo.LatLng{Lat: 12.9718, Lng: 77.6413}
+	bPos := geo.LatLng{Lat: 12.9740, Lng: 77.6440}
+	router := &fakeRouter{times: map[geo.LatLng]float64{aPos: 30, bPos: 200}}
+	// The timer is an hour away, so only the sweep can expire the offer here.
+	e := setup(t, router, Options{OfferTTL: time.Hour, Strategy: StrategyGreedy, GiveUpAfter: 24 * time.Hour, WatchEvery: time.Hour})
+	e.placeRider(t, "a", aPos)
+	e.placeRider(t, "b", bPos)
+	job := e.newJob(t, pickup)
+	if first := e.openOffer(t, job.ID); first.RiderID != "a" {
+		t.Fatalf("offered to %s, want a", first.RiderID)
+	}
+
+	later := time.Now().Add(2 * time.Hour)
+	e.engine.now = func() time.Time { return later }
+	if err := e.engine.Handle(e.ctx, tickNow{}); err != nil {
+		t.Fatal(err)
+	}
+	if next := e.openOffer(t, job.ID); next.RiderID != "b" {
+		t.Fatalf("after the sweep the job should be offered to b, got %s", next.RiderID)
+	}
+}

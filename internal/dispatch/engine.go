@@ -132,12 +132,16 @@ type heartbeat struct{}
 // watchNow checks active deliveries for lost riders at once (tests).
 type watchNow struct{}
 
+// tickNow runs the periodic retry/expiry sweep at once (tests).
+type tickNow struct{}
+
 func (PartitionsAssigned) isEvent() {}
 func (PartitionsRevoked) isEvent()  {}
 func (JobCreated) isEvent()         {}
 func (JobCancelled) isEvent()       {}
 func (OfferResolved) isEvent()      {}
 func (offerExpired) isEvent()       {}
+func (tickNow) isEvent()            {}
 func (heartbeat) isEvent()          {}
 func (watchNow) isEvent()           {}
 
@@ -261,6 +265,9 @@ func (e *Engine) handle(ctx context.Context, ev Event) error {
 		return nil
 	case watchNow:
 		e.watchActive(ctx)
+		return nil
+	case tickNow:
+		e.retryDue(ctx)
 		return nil
 	}
 	return fmt.Errorf("dispatch: unknown event %T", ev)
@@ -481,7 +488,17 @@ func (e *Engine) onExpired(ctx context.Context, ev offerExpired) error {
 func (e *Engine) retryDue(ctx context.Context) {
 	now := e.now()
 	for id, p := range e.pending {
-		if p.offer != nil || now.Before(p.nextTry) {
+		if p.offer != nil {
+			// Safety net: the expiry timer's event can be lost (engine busy
+			// for 30 s, e.g. a saturated router). Never leave an offer open.
+			if now.After(p.offer.ExpiresAt.Add(offerSweepGrace)) {
+				if err := e.onExpired(ctx, offerExpired{offerID: p.offer.ID, jobID: id}); err != nil {
+					e.log.Warn("sweep: expire offer failed", "job_id", id, "error", err)
+				}
+			}
+			continue
+		}
+		if now.Before(p.nextTry) {
 			continue
 		}
 		if now.Sub(p.since) > e.opts.GiveUpAfter {
@@ -763,6 +780,10 @@ func (e *Engine) rank(ctx context.Context, pickup geo.LatLng, cs []Candidate) {
 	}
 	sort.SliceStable(cs, func(i, j int) bool { return cs[i].ETAS < cs[j].ETAS })
 }
+
+// offerSweepGrace is how long past expiry an offer may stay open before the
+// periodic sweep expires it (normally its timer does it at once).
+const offerSweepGrace = 5 * time.Second
 
 func (e *Engine) scheduleExpiry(o jobs.Offer) {
 	wait := time.Until(o.ExpiresAt) + 200*time.Millisecond

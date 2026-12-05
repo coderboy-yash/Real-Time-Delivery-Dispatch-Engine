@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, loadSession, saveSession, type App, type KeyInfo, type NewKeys, type Session } from "../partner/api";
 import type { Job } from "../live/messages";
-import { StatusChip } from "../panels/JobsPanel";
+import { StatusChip } from "../panels/StatusChip";
 import { Code, SecretValue } from "../ui/Code";
 import { Badge, Panel } from "../ui/Panel";
 import { AgentsTab } from "../partner/AgentsTab";
