@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, rupees, type Order } from "../lib/api";
 import { useStore } from "../lib/store";
-import { DishArt, dishKind } from "../ui/DishArt";
+import { dishKind } from "../ui/DishArt";
+import { DishPhoto } from "../ui/Photo";
 
 const LABEL: Record<string, [string, string]> = {
   SEARCHING: ["Finding a partner", "bg-sun text-ink"],
@@ -37,7 +38,7 @@ export function OrdersPage() {
           const [label, tone] = LABEL[o.deliveryStatus ?? ""] ?? ["—", "bg-stone-200"];
           return (
             <a key={o.id} href={`#/order/${o.id}`} className="flex overflow-hidden rounded-[20px] bg-paper ring-1 ring-ink/8 hover:ring-2 hover:ring-brand">
-              <DishArt kind={dishKind({ name: o.restaurant.name, art: { kind: o.restaurant.kind } })} className="block w-28 shrink-0" scale={1.2} />
+              <DishPhoto kind={dishKind({ name: o.restaurant.name, art: { kind: o.restaurant.kind } })} alt="" className="block w-32 shrink-0" />
               <div className="min-w-0 flex-1 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="text-lg font-bold">{o.restaurant.name}</h2>

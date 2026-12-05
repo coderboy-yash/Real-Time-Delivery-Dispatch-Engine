@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Order } from "../lib/api";
-import { Ticket } from "../ui/Ticket";
+import { rupees } from "../lib/api";
+import { VegMark } from "../ui/Art";
+import { BillDetails } from "../ui/Bill";
 
 const CANCELLABLE = ["SEARCHING", "OFFERED", "ASSIGNED", "AT_PICKUP"];
 const HEADLINE: Record<string, string> = {
@@ -60,25 +62,37 @@ export function OrderPage(props: { id: string }) {
         {/* Everything inside this element is rendered by Dispatch Engine. */}
         <dispatch-tracking
           token={order.trackingToken}
-          accent="d7261e"
+          accent="e0261b"
           style={{ height: 600, display: "block" }}
-          className="overflow-hidden rounded-[24px] bg-paper ring-1 ring-ink/10"
+          className="overflow-hidden rounded-[24px] bg-white shadow-[0_4px_24px_rgba(0,0,0,.08)] ring-1 ring-ink/8"
         />
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-24 lg:mt-[88px]">
-        <Ticket
-          title={`Order #${order.id.slice(2, 8)}`}
-          sub={`${order.restaurant.name} · placed ${new Date(order.placedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`}
-          lines={order.lines}
-          bill={order.bill}
-          distanceKm={order.distanceM / 1000}
-        >
-          <div className="mt-5 rounded-xl bg-amber-50 px-3.5 py-3 text-sm ring-1 ring-amber-200">
-            <span className="font-bold">{order.address.label}</span> <span className="text-stone-600">· {order.address.text}</span>
+        <div className="rounded-[24px] bg-white p-6 ring-1 ring-ink/8">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-lg font-extrabold">Order #{order.id.slice(2, 8)}</h2>
+            <span className="text-sm text-stone-500">{new Date(order.placedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</span>
           </div>
-          <p className="mt-3 text-center text-xs text-stone-500">Paid on delivery</p>
-        </Ticket>
+          <ul className="mt-4 space-y-3 border-t border-ink/8 pt-4 text-[15px]">
+            {order.lines.map((l) => (
+              <li key={l.id} className="flex items-center gap-3">
+                {l.photo ? <img src={l.photo} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <VegMark veg={l.veg} />}
+                <span className="min-w-0 flex-1">
+                  {l.name} <span className="text-stone-500">× {l.qty}</span>
+                </span>
+                <span className="tabular-nums">{rupees(l.price * l.qty)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-5 border-t border-ink/8 pt-5">
+            <BillDetails bill={order.bill} distanceKm={order.distanceM / 1000} />
+          </div>
+          <div className="mt-5 rounded-xl bg-mist px-4 py-3 text-sm">
+            <span className="font-bold">{order.address.label}</span> <span className="text-stone-600">· {order.address.text}</span>
+            <div className="mt-0.5 text-stone-500">Paid on delivery</div>
+          </div>
+        </div>
         {CANCELLABLE.includes(status) && !order.cancelledAt && (
           <button onClick={cancel} className="w-full rounded-xl border-2 border-ink/15 bg-paper py-3 text-sm font-bold text-stone-700 hover:border-brand hover:text-brand">
             Cancel order

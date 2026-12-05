@@ -57,6 +57,14 @@ function distanceM(a, b) {
 
 const deliveryFee = (m) => 25 + Math.max(0, Math.ceil((m - 3000) / 1000)) * 8;
 
+/** A restaurant's offer, applied automatically when the order qualifies. */
+function discountFor(offer, itemTotal) {
+  if (!offer || itemTotal < (offer.minOrder ?? 0)) return 0;
+  if (offer.type === "percent") return Math.min(Math.round((itemTotal * offer.pct) / 100), offer.upTo ?? Infinity);
+  if (offer.type === "flat") return Math.min(offer.amount, itemTotal);
+  return 0;
+}
+
 // ---- Dispatch Engine connection ---------------------------------------------------
 
 async function secretKey() {
@@ -192,7 +200,8 @@ const DISHES = ["thali", "biryani", "dosa", "pizza", "noodles", "momos", "kebab"
 
 function publicRestaurant(r, withMenu) {
   const { menu, open, ...rest } = r;
-  return withMenu ? { ...rest, menu } : { ...rest, itemsCount: menu.reduce((n, s) => n + s.items.length, 0) };
+  const pureVeg = menu.length > 0 && menu.every((s) => s.items.every((i) => i.veg));
+  return withMenu ? { ...rest, pureVeg, menu } : { ...rest, pureVeg, itemsCount: menu.reduce((n, s) => n + s.items.length, 0) };
 }
 
 async function orderView(o) {
@@ -219,13 +228,21 @@ async function placeOrder(body) {
   for (const { id, qty } of body.items ?? []) {
     const item = menu.get(id);
     if (!item || !Number.isInteger(qty) || qty < 1 || qty > 20) throw new HttpError(422, "invalid cart");
-    lines.push({ id, name: item.name, price: item.price, qty, veg: item.veg });
+    lines.push({ id, name: item.name, price: item.price, qty, veg: item.veg, photo: item.photo });
   }
   if (!lines.length) throw new HttpError(422, "your cart is empty");
 
   const itemTotal = lines.reduce((n, l) => n + l.price * l.qty, 0);
-  const bill = { itemTotal, deliveryFee: deliveryFee(dist), platformFee: PLATFORM_FEE, taxes: Math.round(itemTotal * 0.05) };
-  bill.total = bill.itemTotal + bill.deliveryFee + bill.platformFee + bill.taxes;
+  const discount = discountFor(r.offer, itemTotal);
+  const bill = {
+    itemTotal,
+    discount,
+    offerCode: discount ? r.offer.code : undefined,
+    deliveryFee: deliveryFee(dist),
+    platformFee: PLATFORM_FEE,
+    taxes: Math.round((itemTotal - discount) * 0.05), // GST on what the customer pays for food
+  };
+  bill.total = bill.itemTotal - bill.discount + bill.deliveryFee + bill.platformFee + bill.taxes;
 
   const id = "BR" + randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
   // The integration: deliver from our restaurant to our customer...

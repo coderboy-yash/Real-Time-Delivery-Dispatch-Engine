@@ -24,7 +24,8 @@
             "name": "Margherita",
             "price": 299,
             "veg": true,
-            "desc": "San Marzano tomato, fior di latte, basil"
+            "desc": "San Marzano tomato, fior di latte, basil",
+            "photo": "/photos/items/margherita.jpg"
           },
           {
             "id": "paneer-tikka-pizza",
@@ -32,14 +33,16 @@
             "price": 379,
             "veg": true,
             "desc": "Tandoori paneer, peppers, mint drizzle",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/paneer-tikka-pizza.jpg"
           },
           {
             "id": "chicken-pepperoni",
             "name": "Chicken Pepperoni",
             "price": 429,
             "veg": false,
-            "desc": "Smoked chicken pepperoni, oregano"
+            "desc": "Smoked chicken pepperoni, oregano",
+            "photo": "/photos/items/chicken-pepperoni.jpg"
           }
         ]
       },
@@ -51,14 +54,16 @@
             "name": "Penne Arrabbiata",
             "price": 279,
             "veg": true,
-            "desc": "Spicy tomato, garlic, chilli flakes"
+            "desc": "Spicy tomato, garlic, chilli flakes",
+            "photo": "/photos/items/arrabbiata.jpg"
           },
           {
             "id": "alfredo",
             "name": "Chicken Alfredo",
             "price": 349,
             "veg": false,
-            "desc": "Cream, parmesan, grilled chicken"
+            "desc": "Cream, parmesan, grilled chicken",
+            "photo": "/photos/items/alfredo.jpg"
           }
         ]
       },
@@ -70,11 +75,20 @@
             "name": "Tiramisu Jar",
             "price": 199,
             "veg": true,
-            "desc": "Coffee-soaked sponge, mascarpone"
+            "desc": "Coffee-soaked sponge, mascarpone",
+            "photo": "/photos/items/tiramisu.jpg"
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "percent",
+      "pct": 40,
+      "upTo": 100,
+      "minOrder": 299,
+      "code": "BITE40"
+    },
+    "ratingsCount": 2140
   },
   {
     "id": "dosa-junction",
@@ -102,21 +116,24 @@
             "price": 119,
             "veg": true,
             "desc": "Crisp dosa, potato palya, chutneys",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/masala-dosa.jpg"
           },
           {
             "id": "ghee-roast",
             "name": "Ghee Roast Dosa",
             "price": 139,
             "veg": true,
-            "desc": "Paper-thin, roasted in ghee"
+            "desc": "Paper-thin, roasted in ghee",
+            "photo": "/photos/items/ghee-roast.jpg"
           },
           {
             "id": "mysore-masala",
             "name": "Mysore Masala Dosa",
             "price": 129,
             "veg": true,
-            "desc": "Red chutney, potato palya"
+            "desc": "Red chutney, potato palya",
+            "photo": "/photos/items/mysore-masala.jpg"
           }
         ]
       },
@@ -128,18 +145,27 @@
             "name": "Idli Vada",
             "price": 89,
             "veg": true,
-            "desc": "2 idlis, 1 vada, sambar"
+            "desc": "2 idlis, 1 vada, sambar",
+            "photo": "/photos/items/idli-vada.jpg"
           },
           {
             "id": "filter-coffee",
             "name": "Filter Coffee",
             "price": 49,
             "veg": true,
-            "desc": "Chicory blend, by the tumbler"
+            "desc": "Chicory blend, by the tumbler",
+            "photo": "/photos/items/filter-coffee.jpg"
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "flat",
+      "amount": 50,
+      "minOrder": 199,
+      "code": "DOSA50"
+    },
+    "ratingsCount": 5310
   },
   {
     "id": "biryani-bay",
@@ -167,21 +193,24 @@
             "price": 299,
             "veg": false,
             "desc": "Slow-cooked, sealed with dough",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/chicken-dum.jpg"
           },
           {
             "id": "mutton-biryani",
             "name": "Mutton Biryani",
             "price": 389,
             "veg": false,
-            "desc": "Tender mutton, saffron rice"
+            "desc": "Tender mutton, saffron rice",
+            "photo": "/photos/items/mutton-biryani.jpg"
           },
           {
             "id": "veg-biryani",
             "name": "Veg Dum Biryani",
             "price": 229,
             "veg": true,
-            "desc": "Seasonal vegetables, fried onions"
+            "desc": "Seasonal vegetables, fried onions",
+            "photo": "/photos/items/veg-biryani.jpg"
           }
         ]
       },
@@ -193,18 +222,28 @@
             "name": "Mirchi Ka Salan",
             "price": 99,
             "veg": true,
-            "desc": "Peanut-sesame chilli curry"
+            "desc": "Peanut-sesame chilli curry",
+            "photo": "/photos/items/mirchi-salan.jpg"
           },
           {
             "id": "double-ka-meetha",
             "name": "Double Ka Meetha",
             "price": 119,
             "veg": true,
-            "desc": "Bread pudding, saffron, nuts"
+            "desc": "Bread pudding, saffron, nuts",
+            "photo": "/photos/items/double-ka-meetha.jpg"
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "percent",
+      "pct": 50,
+      "upTo": 120,
+      "minOrder": 349,
+      "code": "BIRYANI50"
+    },
+    "ratingsCount": 8920
   },
   {
     "id": "tandoor-tales",
@@ -231,7 +270,8 @@
             "name": "Paneer Tikka",
             "price": 259,
             "veg": true,
-            "desc": "Charred cottage cheese, peppers"
+            "desc": "Charred cottage cheese, peppers",
+            "photo": "/photos/items/paneer-tikka.jpg"
           },
           {
             "id": "tandoori-chicken",
@@ -239,7 +279,8 @@
             "price": 329,
             "veg": false,
             "desc": "Yoghurt-marinated, smoky",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/tandoori-chicken.jpg"
           }
         ]
       },
@@ -251,25 +292,35 @@
             "name": "Dal Makhani",
             "price": 229,
             "veg": true,
-            "desc": "Black lentils, slow-cooked overnight"
+            "desc": "Black lentils, slow-cooked overnight",
+            "photo": "/photos/items/dal-makhani.jpg"
           },
           {
             "id": "butter-chicken",
             "name": "Butter Chicken",
             "price": 339,
             "veg": false,
-            "desc": "Tomato-butter gravy"
+            "desc": "Tomato-butter gravy",
+            "photo": "/photos/items/butter-chicken.jpg"
           },
           {
             "id": "butter-naan",
             "name": "Butter Naan",
             "price": 59,
             "veg": true,
-            "desc": "From the tandoor"
+            "desc": "From the tandoor",
+            "photo": "/photos/items/butter-naan.jpg"
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "flat",
+      "amount": 75,
+      "minOrder": 399,
+      "code": "TANDOOR75"
+    },
+    "ratingsCount": 1680
   },
   {
     "id": "wok-and-roll",
@@ -297,14 +348,16 @@
             "price": 199,
             "veg": true,
             "desc": "Wok-tossed, spring onion",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/hakka-noodles.jpg"
           },
           {
             "id": "chicken-fried-rice",
             "name": "Chicken Fried Rice",
             "price": 239,
             "veg": false,
-            "desc": "Egg, chicken, soy"
+            "desc": "Egg, chicken, soy",
+            "photo": "/photos/items/chicken-fried-rice.jpg"
           }
         ]
       },
@@ -316,18 +369,28 @@
             "name": "Chilli Paneer",
             "price": 229,
             "veg": true,
-            "desc": "Dry, peppers and onion"
+            "desc": "Dry, peppers and onion",
+            "photo": "/photos/items/chilli-paneer.jpg"
           },
           {
             "id": "momos",
             "name": "Chicken Momos (8)",
             "price": 169,
             "veg": false,
-            "desc": "Steamed, with red chutney"
+            "desc": "Steamed, with red chutney",
+            "photo": "/photos/items/momos.jpg"
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "percent",
+      "pct": 30,
+      "upTo": 75,
+      "minOrder": 249,
+      "code": "WOK30"
+    },
+    "ratingsCount": 3470
   },
   {
     "id": "chaat-street",
@@ -355,21 +418,24 @@
             "price": 69,
             "veg": true,
             "desc": "Tangy mint water, sweet chutney",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/pani-puri.jpg"
           },
           {
             "id": "masala-puri",
             "name": "Masala Puri",
             "price": 79,
             "veg": true,
-            "desc": "Bengaluru-style, with peas gravy"
+            "desc": "Bengaluru-style, with peas gravy",
+            "photo": "/photos/items/masala-puri.jpg"
           },
           {
             "id": "dahi-papdi",
             "name": "Dahi Papdi Chaat",
             "price": 89,
             "veg": true,
-            "desc": "Curd, chutneys, sev"
+            "desc": "Curd, chutneys, sev",
+            "photo": "/photos/items/dahi-papdi.jpg"
           }
         ]
       },
@@ -381,11 +447,19 @@
             "name": "Vada Pav",
             "price": 59,
             "veg": true,
-            "desc": "Garlic chutney, fried chilli"
+            "desc": "Garlic chutney, fried chilli",
+            "photo": "/photos/items/vada-pav.jpg"
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "flat",
+      "amount": 30,
+      "minOrder": 149,
+      "code": "CHAAT30"
+    },
+    "ratingsCount": 6020
   },
   {
     "id": "bowl-theory",
@@ -413,14 +487,16 @@
             "price": 269,
             "veg": true,
             "desc": "Ragi, roasted veg, tahini",
-            "bestseller": true
+            "bestseller": true,
+            "photo": "/photos/items/millet-bowl.jpg"
           },
           {
             "id": "chicken-quinoa",
             "name": "Chicken Quinoa Bowl",
             "price": 319,
             "veg": false,
-            "desc": "Grilled chicken, quinoa, greens"
+            "desc": "Grilled chicken, quinoa, greens",
+            "photo": "/photos/items/chicken-quinoa.jpg"
           }
         ]
       },
@@ -436,7 +512,8 @@
           }
         ]
       }
-    ]
+    ],
+    "ratingsCount": 940
   },
   {
     "id": "filter-and-co",
@@ -494,6 +571,14 @@
           }
         ]
       }
-    ]
+    ],
+    "offer": {
+      "type": "percent",
+      "pct": 20,
+      "upTo": 60,
+      "minOrder": 199,
+      "code": "BREW20"
+    },
+    "ratingsCount": 4210
   }
 ]

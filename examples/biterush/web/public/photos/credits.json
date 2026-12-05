@@ -1,0 +1,79 @@
+{
+ "hero": {
+  "title": "South Indian food image.jpg",
+  "author": "Darakshanehaluddin",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "source": "https://commons.wikimedia.org/wiki/File:South_Indian_food_image.jpg"
+ },
+ "thali": {
+  "title": "North Indian Veg Thali.jpg",
+  "author": "Asif Saleh",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:North_Indian_Veg_Thali.jpg"
+ },
+ "biryani": {
+  "title": "Prawn Biryani, Hyderabad.jpg",
+  "author": "Abhinaba Basu",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Prawn_Biryani,_Hyderabad.jpg"
+ },
+ "dosa": {
+  "title": "Masala dosa 01.jpg",
+  "author": "Marajozkee",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Masala_dosa_01.jpg"
+ },
+ "pizza": {
+  "title": "Eq it-na pizza-margherita sep2005 sml.jpg",
+  "author": "Valerio Capello at English Wikipedia",
+  "license": "CC BY-SA 3.0",
+  "licenseUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+  "source": "https://commons.wikimedia.org/wiki/File:Eq_it-na_pizza-margherita_sep2005_sml.jpg"
+ },
+ "noodles": {
+  "title": "Mutton hakka noodles.jpg",
+  "author": "Rajeeb Dutta",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Mutton_hakka_noodles.jpg"
+ },
+ "momos": {
+  "title": "Vegetable Momos - Yak Yeti Yak 2025-07-23.jpg",
+  "author": "Andy Li",
+  "license": "CC0",
+  "licenseUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "source": "https://commons.wikimedia.org/wiki/File:Vegetable_Momos_-_Yak_Yeti_Yak_2025-07-23.jpg"
+ },
+ "kebab": {
+  "title": "Seekh Kebabs on Fire.JPG",
+  "author": "Sumitmalhotra",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Seekh_Kebabs_on_Fire.JPG"
+ },
+ "chaat": {
+  "title": "Golgappa Pani Puri India.jpg",
+  "author": "Yusuke Kawasaki",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Golgappa_Pani_Puri_India.jpg"
+ },
+ "bowl": {
+  "title": "Greek salad (5178297958).jpg",
+  "author": "Geoff Peters from Vancouver, BC, Canada",
+  "license": "CC BY 2.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Greek_salad_(5178297958).jpg"
+ },
+ "coffee": {
+  "title": "A cup of cappuccino.jpg",
+  "author": "Vee Satayamas",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:A_cup_of_cappuccino.jpg"
+ }
+}

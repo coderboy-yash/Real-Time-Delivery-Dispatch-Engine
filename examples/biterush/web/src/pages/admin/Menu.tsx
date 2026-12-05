@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, rupees, type Restaurant } from "../../lib/api";
 import { VegMark } from "../../ui/Art";
 import { Card, input } from "./common";
-import { DishArt, dishKind } from "../../ui/DishArt";
+import { dishKind } from "../../ui/DishArt";
+import { DishPhoto } from "../../ui/Photo";
 
 type AdminRestaurant = Restaurant & { open: boolean; menu: NonNullable<Restaurant["menu"]> };
 
@@ -43,7 +44,7 @@ export function AdminMenu(props: { id: string }) {
         ← Restaurants
       </a>
       <div className="mt-2 mb-6 flex items-center gap-4">
-        <DishArt kind={dishKind(r)} className="h-16 w-24 shrink-0 rounded-2xl" scale={1.1} />
+        <DishPhoto kind={dishKind(r)} alt="" className="h-16 w-24 shrink-0 rounded-2xl" />
         <div>
           <h1 className="text-[32px] font-extrabold">{r.name}</h1>
           <p className="text-stone-600">Menu · {r.cuisine} · {r.area}</p>

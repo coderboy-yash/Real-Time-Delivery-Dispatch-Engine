@@ -2,7 +2,11 @@
 
 export type Point = { lat: number; lng: number };
 
-export type MenuItem = { id: string; name: string; price: number; veg: boolean; desc: string; bestseller?: boolean };
+export type MenuItem = { id: string; name: string; price: number; veg: boolean; desc: string; bestseller?: boolean; photo?: string };
+
+export type Offer =
+  | { type: "percent"; pct: number; upTo: number; minOrder: number; code: string }
+  | { type: "flat"; amount: number; minOrder: number; code: string };
 export type Restaurant = {
   id: string;
   name: string;
@@ -14,14 +18,17 @@ export type Restaurant = {
   priceForTwo: number;
   prepMin: number;
   art: { kind?: string; emoji?: string; from?: string; to?: string };
+  offer?: Offer;
+  ratingsCount?: number;
+  pureVeg?: boolean;
   menu?: { section: string; items: MenuItem[] }[];
 };
 
 export type Order = {
   id: string;
   restaurant: { id: string; name: string; area: string; prepMin: number; kind?: string };
-  lines: { id: string; name: string; price: number; qty: number; veg: boolean }[];
-  bill: { itemTotal: number; deliveryFee: number; platformFee: number; taxes: number; total: number };
+  lines: { id: string; name: string; price: number; qty: number; veg: boolean; photo?: string }[];
+  bill: { itemTotal: number; discount?: number; offerCode?: string; deliveryFee: number; platformFee: number; taxes: number; total: number };
   address: { label: string; text: string };
   distanceM: number;
   trackingToken: string;

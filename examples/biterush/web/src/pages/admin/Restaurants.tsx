@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Restaurant } from "../../lib/api";
 import { AdminTitle, Card, input, type Zone } from "./common";
-import { DISH_KINDS, DishArt, dishKind, type DishKind } from "../../ui/DishArt";
+import { DISH_KINDS, dishKind, type DishKind } from "../../ui/DishArt";
+import { DishPhoto } from "../../ui/Photo";
 
 type AdminRestaurant = Restaurant & { open: boolean; zone: string; menu: NonNullable<Restaurant["menu"]> };
 
@@ -53,7 +54,7 @@ export function AdminRestaurants() {
                 <tr key={r.id} className="border-b border-stone-100">
                   <td className="py-2.5">
                     <div className="flex items-center gap-3">
-                      <DishArt kind={dishKind(r)} className="h-11 w-11 shrink-0 rounded-xl" scale={1.25} />
+                      <DishPhoto kind={dishKind(r)} alt="" className="h-11 w-14 shrink-0 rounded-xl" />
                       <div>
                         <div className="font-semibold">{r.name}</div>
                         <div className="text-xs text-stone-500">{r.cuisine}</div>
@@ -142,7 +143,7 @@ function AddRestaurant(props: { zones: Zone[]; onAdded: () => void }) {
               ))}
             </select>
           </label>
-          <DishArt kind={f.dish as DishKind} className="h-[60px] w-[88px] rounded-xl" scale={1.1} />
+          <DishPhoto kind={f.dish as DishKind} alt="" className="h-[60px] w-[88px] rounded-xl" />
         </div>
         <label className="block font-medium">
           Address
