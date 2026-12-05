@@ -1,9 +1,9 @@
 {
-  "name": "forkfleet-web",
+  "name": "biterush-web",
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "ForkFleet — a fictional food-delivery site built on Dispatch Engine (demo).",
+  "description": "BiteRush — a fictional food-delivery site built on Dispatch Engine (demo).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

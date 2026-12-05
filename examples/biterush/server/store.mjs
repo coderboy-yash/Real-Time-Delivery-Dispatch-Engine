@@ -1,5 +1,5 @@
-// ForkFleet's own data: restaurants (with menus), drivers, orders. JSON
-// files in .data/ — a stand-in for ForkFleet's database. Dispatch Engine
+// BiteRush's own data: restaurants (with menus), drivers, orders. JSON
+// files in .data/ — a stand-in for BiteRush's database. Dispatch Engine
 // stores none of this.
 
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";

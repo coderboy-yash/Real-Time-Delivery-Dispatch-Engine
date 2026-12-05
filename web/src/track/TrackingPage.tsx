@@ -351,6 +351,15 @@ function TrackMap(props: { data: Tracking; accent: string }) {
       placeVehicle(map, null);
       return;
     }
+    if (d.stage === "at_pickup") {
+      // Waiting at the restaurant: parked, level.
+      road.current = null;
+      roadTo.current = "";
+      src(map, "leg")?.setData(empty);
+      tilt.current = 0;
+      placeVehicle(map, target);
+      return;
+    }
     const from = shown.current;
     if (d.leg?.to !== roadTo.current) {
       // New destination (e.g. picked up): show the new route at once; the

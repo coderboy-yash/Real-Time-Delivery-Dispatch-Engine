@@ -1,15 +1,15 @@
-// ForkFleet — a fictional food-delivery platform, built on Dispatch Engine.
+// BiteRush — a fictional food-delivery platform, built on Dispatch Engine.
 //
-// This is ForkFleet's own backend. It owns restaurants, menus, drivers,
+// This is BiteRush's own backend. It owns restaurants, menus, drivers,
 // customers, carts and orders — Dispatch Engine stores none of them.
-// Delivery is the one thing ForkFleet does not run itself:
+// Delivery is the one thing BiteRush does not run itself:
 //   - an order becomes a Dispatch Engine job (restaurant -> customer, with
 //     our names and IDs), plus a tracking link for the customer;
 //   - drivers on shift get a login token for their phone (name and vehicle
 //     inside); Dispatch Engine assigns them and tracks the delivery;
 //   - the live map is Dispatch Engine's widget, embedded on the order page.
 //
-// Two front-ends use this server: the Customer UI (/api/...) and ForkFleet's
+// Two front-ends use this server: the Customer UI (/api/...) and BiteRush's
 // staff admin for restaurants and drivers (/api/admin/...). In a real
 // product the admin API would sit behind staff login.
 //
@@ -18,7 +18,7 @@
 // Settings (environment variables):
 //   PORT                   default 8095
 //   DISPATCH_URL           Dispatch Engine API (default http://127.0.0.1:8080)
-//   FORKFLEET_SECRET_KEY   ForkFleet's secret key; if unset, the server registers
+//   BITERUSH_SECRET_KEY   BiteRush's secret key; if unset, the server registers
 //                          a sandbox app on first start and keeps its keys in .data/
 //   SIMULATOR_URL          demo only: the simulator plays our on-shift drivers'
 //                          phones (default http://127.0.0.1:8091; "" = off)
@@ -43,7 +43,7 @@ const db = new Store(dataDir, JSON.parse(readFileSync(join(here, "restaurants.js
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---- Pricing (ForkFleet's business, not Dispatch Engine's) --------------------
+// ---- Pricing (BiteRush's business, not Dispatch Engine's) --------------------
 
 const DELIVERY_RADIUS_M = 7000;
 const PLATFORM_FEE = 5;
@@ -60,12 +60,12 @@ const deliveryFee = (m) => 25 + Math.max(0, Math.ceil((m - 3000) / 1000)) * 8;
 // ---- Dispatch Engine connection ---------------------------------------------------
 
 async function secretKey() {
-  if (process.env.FORKFLEET_SECRET_KEY) return process.env.FORKFLEET_SECRET_KEY;
+  if (process.env.BITERUSH_SECRET_KEY) return process.env.BITERUSH_SECRET_KEY;
   const keysFile = join(dataDir, "keys.json");
   if (existsSync(keysFile)) return JSON.parse(readFileSync(keysFile, "utf8")).secretKey;
-  const res = await new Dispatch({ baseUrl: DISPATCH_URL }).registerApp("ForkFleet");
+  const res = await new Dispatch({ baseUrl: DISPATCH_URL }).registerApp("BiteRush");
   writeFileSync(keysFile, JSON.stringify({ appId: res.app.id, ...res.keys }, null, 2));
-  console.log(`registered ForkFleet as ${res.app.id}; keys saved in examples/forkfleet/.data/keys.json`);
+  console.log(`registered BiteRush as ${res.app.id}; keys saved in examples/biterush/.data/keys.json`);
   return res.keys.secretKey;
 }
 
@@ -229,7 +229,7 @@ async function placeOrder(body) {
   const bill = { itemTotal, deliveryFee: deliveryFee(dist), platformFee: PLATFORM_FEE, taxes: Math.round(itemTotal * 0.05) };
   bill.total = bill.itemTotal + bill.deliveryFee + bill.platformFee + bill.taxes;
 
-  const id = "FF" + randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
+  const id = "BR" + randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
   // The integration: deliver from our restaurant to our customer...
   const job = await dispatch.createJob({
     pickup: { lat: r.location.lat, lng: r.location.lng, name: r.name, ref: r.id },
@@ -369,8 +369,8 @@ const routes = [
     return publicRestaurant(r, true);
   }],
   ["POST", /^\/api\/orders$/, async (_m, body) => [201, await placeOrder(body)]],
-  ["GET", /^\/api\/orders\/(FF[A-Z0-9]+)$/, async (m) => orderView(orderOr404(m[1]))],
-  ["POST", /^\/api\/orders\/(FF[A-Z0-9]+)\/cancel$/, async (m) => {
+  ["GET", /^\/api\/orders\/(BR[A-Z0-9]+)$/, async (m) => orderView(orderOr404(m[1]))],
+  ["POST", /^\/api\/orders\/(BR[A-Z0-9]+)\/cancel$/, async (m) => {
     const o = orderOr404(m[1]);
     await dispatch.cancelJob(o.jobId);
     o.cancelledAt = new Date().toISOString();
@@ -454,4 +454,4 @@ http
       send(res, 500, { error: "something went wrong" });
     }
   })
-  .listen(PORT, "127.0.0.1", () => console.log(`ForkFleet backend on http://127.0.0.1:${PORT}`));
+  .listen(PORT, "127.0.0.1", () => console.log(`BiteRush backend on http://127.0.0.1:${PORT}`));

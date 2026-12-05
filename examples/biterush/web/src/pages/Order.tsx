@@ -6,7 +6,7 @@ const CANCELLABLE = ["SEARCHING", "OFFERED", "ASSIGNED", "AT_PICKUP"];
 const DONE = ["DELIVERED", "CANCELLED", "UNASSIGNED"];
 
 /** Order page. The live map, partner and ETA are Dispatch Engine's widget:
- *  ForkFleet only passes the tracking token it got from its backend. */
+ *  BiteRush only passes the tracking token it got from its backend. */
 export function OrderPage(props: { id: string }) {
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function OrderPage(props: { id: string }) {
           Order #{order.id} · {order.restaurant.name}, {order.restaurant.area}
         </p>
         {/* Everything inside this element is rendered by Dispatch Engine. */}
-        <dispatch-tracking token={order.trackingToken} accent="0f766e" style={{ height: 620, display: "block" }} className="rounded-2xl border border-stone-200 shadow-sm" />
+        <dispatch-tracking token={order.trackingToken} accent="dc2626" style={{ height: 620, display: "block" }} className="rounded-2xl border border-stone-200 shadow-sm" />
       </div>
 
       <aside className="h-fit space-y-4 lg:sticky lg:top-24">

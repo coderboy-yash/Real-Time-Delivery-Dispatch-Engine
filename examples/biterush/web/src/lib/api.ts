@@ -1,4 +1,4 @@
-// Calls to ForkFleet's own backend.
+// Calls to BiteRush's own backend.
 
 export type Point = { lat: number; lng: number };
 

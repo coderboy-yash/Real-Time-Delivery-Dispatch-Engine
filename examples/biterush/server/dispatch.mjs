@@ -1,4 +1,4 @@
-// A minimal Dispatch Engine client — the few calls ForkFleet's backend
+// A minimal Dispatch Engine client — the few calls BiteRush's backend
 // needs. (A published @dispatch-engine/node SDK will replace this file.)
 //
 // Runs on the SERVER only: it holds the secret key.

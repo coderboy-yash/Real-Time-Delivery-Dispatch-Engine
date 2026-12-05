@@ -90,9 +90,9 @@ web: ## Run the demo UI dev server on http://localhost:5173
 	cd web && npm run dev
 
 .PHONY: web-install
-web-install: ## Install UI dependencies (console + ForkFleet demo shop)
+web-install: ## Install UI dependencies (console + BiteRush demo shop)
 	cd web && npm ci
-	cd examples/forkfleet/web && npm ci
+	cd examples/biterush/web && npm ci
 
 .PHONY: demo
 demo: ## Run demo API and UI together (Ctrl+C stops both)
@@ -115,7 +115,7 @@ dev: build ## Run EVERYTHING: all services (3 dispatch instances), simulator, de
 	bin/simulator > logs/simulator.log 2>&1 & \
 	DEMO_MODE=true bin/demo-api > logs/demo-api.log 2>&1 & \
 	(cd web && npm run dev) & \
-	node examples/forkfleet/server/server.mjs > logs/forkfleet.log 2>&1 & \
-	(cd examples/forkfleet/web && npm run dev -- --clearScreen false > ../../../logs/forkfleet-web.log 2>&1) & \
-	echo "Logs in logs/. Console: http://localhost:5173 · ForkFleet demo shop: http://localhost:5175"; \
+	node examples/biterush/server/server.mjs > logs/biterush.log 2>&1 & \
+	(cd examples/biterush/web && npm run dev -- --clearScreen false > ../../../logs/biterush-web.log 2>&1) & \
+	echo "Logs in logs/. Console: http://localhost:5173 · BiteRush demo shop: http://localhost:5175"; \
 	wait

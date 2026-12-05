@@ -42,7 +42,7 @@ export function AdminDrivers() {
     <>
       <AdminTitle
         title="Delivery partners"
-        sub="Your drivers live here, in ForkFleet. When one starts a shift, ForkFleet's backend gets them a login token from Dispatch Engine (name and vehicle inside) and their app goes online — in this demo the simulator plays their phones."
+        sub="Your drivers live here, in BiteRush. When one starts a shift, BiteRush's backend gets them a login token from Dispatch Engine (name and vehicle inside) and their app goes online — in this demo the simulator plays their phones."
       />
       <div className="mb-5 grid grid-cols-4 gap-4">
         {[
@@ -157,7 +157,7 @@ function AddDriver(props: { zones: Zone[]; onAdded: () => void }) {
           </label>
         </div>
         <label className="flex items-center gap-2 font-medium">
-          <input type="checkbox" checked={f.onShift} onChange={(e) => setF({ ...f, onShift: e.target.checked })} className="accent-teal-700" />
+          <input type="checkbox" checked={f.onShift} onChange={(e) => setF({ ...f, onShift: e.target.checked })} className="accent-red-600" />
           Start shift now
         </label>
         <button
@@ -168,7 +168,7 @@ function AddDriver(props: { zones: Zone[]; onAdded: () => void }) {
           Add partner
         </button>
         {error && <p className="text-red-700">{error}</p>}
-        <p className="text-xs text-stone-500">The phone number stays with ForkFleet; Dispatch Engine only gets the name and vehicle, inside the driver's token.</p>
+        <p className="text-xs text-stone-500">The phone number stays with BiteRush; Dispatch Engine only gets the name and vehicle, inside the driver's token.</p>
       </div>
     </Card>
   );

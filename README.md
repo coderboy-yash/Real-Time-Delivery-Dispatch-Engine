@@ -71,11 +71,11 @@ Every major design choice has a short note in [docs/decisions/](docs/decisions/)
 - **Live tracking is the engine's:** a per-job tracking token and an embeddable
   `<dispatch-tracking>` widget (hosted page: map, the partner's vehicle
   gliding along the road, road ETA). The platform's site has no map code.
-- **ForkFleet demo** ([examples/forkfleet](examples/forkfleet/)): a fictional
+- **BiteRush demo** ([examples/biterush](examples/biterush/)): a fictional
   food-delivery platform integrated with three API calls. Its **Admin** adds
   restaurants, menus and delivery partners and runs shifts; its **Customer UI**
   takes orders. Drivers on shift are simulated with exactly the tokens
-  ForkFleet issued; the customer watches the partner's vehicle move along the
+  BiteRush issued; the customer watches the partner's vehicle move along the
   road to their door in the embedded tracking widget.
 
 ### Phase 3: several dispatch instances

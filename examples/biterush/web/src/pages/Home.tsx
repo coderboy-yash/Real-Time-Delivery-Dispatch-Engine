@@ -32,8 +32,10 @@ export function Home() {
     <>
       <section className="mb-7 overflow-hidden rounded-3xl bg-brand px-8 py-9 text-white">
         <div className="max-w-xl">
-          <h1 className="text-3xl leading-tight font-extrabold">Hungry? Bengaluru's favourite kitchens, at your door.</h1>
-          <p className="mt-2 text-teal-50">
+          <h1 className="text-3xl leading-tight font-extrabold">
+            Hungry? <span className="text-sun">Bengaluru's favourite kitchens</span>, at your door — in a rush.
+          </h1>
+          <p className="mt-2 text-red-50">
             Delivering to <b>{here.label}</b> · {here.text}
           </p>
           <input

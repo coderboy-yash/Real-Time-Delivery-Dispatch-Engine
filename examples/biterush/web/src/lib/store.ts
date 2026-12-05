@@ -19,7 +19,7 @@ export type Cart = { restaurant: Pick<Restaurant, "id" | "name" | "area"> | null
 
 type State = { addressId: string; cart: Cart; orders: string[] };
 
-const KEY = "forkfleet.state.v1";
+const KEY = "biterush.state.v1";
 let state: State = (() => {
   try {
     return { addressId: "home", cart: { restaurant: null, lines: [] }, orders: [], ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };

@@ -1,6 +1,6 @@
 import "react";
 
-// The ONLY Dispatch Engine code in ForkFleet's website: load its tracking
+// The ONLY Dispatch Engine code in BiteRush's website: load its tracking
 // widget. The map, the delivery partner and the ETA are Dispatch Engine's
 // job — we just place <dispatch-tracking token="…"> where we want it.
 

@@ -15,7 +15,7 @@ import (
 // when asking for a token, and the engine knows the driver while online.
 func TestAgents(t *testing.T) {
 	srv, _, vk := newServerWithValkey(t)
-	skA, _ := register(t, srv, "ForkFleet")
+	skA, _ := register(t, srv, "BiteRush")
 	skB, _ := register(t, srv, "Another App")
 	_, me := call(t, srv, "GET", "/v1/app", skA, nil)
 	appA := me["app"].(map[string]any)["id"].(string)
@@ -101,7 +101,7 @@ func TestAgents(t *testing.T) {
 		_, me := call(t, srv, "GET", "/v1/app", skB, nil)
 		appB := me["app"].(map[string]any)["id"].(string)
 		if blocked, _ := live.IsInactive(context.Background(), agents.RiderID(appB, "rider-17")); blocked {
-			t.Error("blocking ForkFleet's rider-17 blocked another platform's rider-17")
+			t.Error("blocking BiteRush's rider-17 blocked another platform's rider-17")
 		}
 		if _, got := call(t, srv, "GET", "/v1/agents/rider-17", skA, nil); got["status"] != AgentBlocked {
 			t.Errorf("status after block: %v", got["status"])

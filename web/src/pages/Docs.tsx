@@ -113,7 +113,7 @@ function Quickstart() {
           <C>pk_test_…</C> <b className="text-neutral-200">publishable key</b> — safe in a browser.
         </li>
       </ul>
-      <Code label="curl">{`curl -X POST http://localhost:8080/v1/apps -d '{"name": "ForkFleet"}'`}</Code>
+      <Code label="curl">{`curl -X POST http://localhost:8080/v1/apps -d '{"name": "BiteRush"}'`}</Code>
 
       <H2>2. Log your drivers in</H2>
       <P>
@@ -198,7 +198,7 @@ function Quickstart() {
       <P>
         See it all working together:{" "}
         <a href="http://localhost:5175" className="text-red-300 underline underline-offset-2">
-          ForkFleet
+          BiteRush
         </a>
         , a demo food-delivery site built on these calls.
       </P>

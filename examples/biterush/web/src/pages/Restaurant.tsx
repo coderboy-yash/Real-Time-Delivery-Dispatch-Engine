@@ -82,7 +82,7 @@ function ItemRow(props: { r: Restaurant; item: MenuItem; qty: number }) {
 function Stepper(props: { qty: number; onChange: (delta: number) => void }) {
   if (props.qty === 0) {
     return (
-      <button onClick={() => props.onChange(1)} className="w-24 rounded-lg border border-stone-300 bg-white py-1.5 text-sm font-bold text-brand shadow-sm hover:bg-teal-50">
+      <button onClick={() => props.onChange(1)} className="w-24 rounded-lg border border-stone-300 bg-white py-1.5 text-sm font-bold text-brand shadow-sm hover:bg-red-50">
         ADD
       </button>
     );

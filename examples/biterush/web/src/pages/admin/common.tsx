@@ -12,7 +12,7 @@ export type Driver = {
 };
 
 export const input =
-  "mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-teal-100";
+  "mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-red-100";
 
 export function Card(props: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -39,7 +39,7 @@ export function AdminTitle(props: { title: string; sub: string }) {
 
 const STATUS: Record<string, [string, string]> = {
   offline: ["Offline", "bg-stone-100 text-stone-500"],
-  available: ["Available", "bg-teal-50 text-teal-700"],
+  available: ["Available", "bg-yellow-100 text-amber-800"],
   offered: ["Offer pending", "bg-amber-50 text-amber-700"],
   on_job: ["On delivery", "bg-ink text-white"],
   blocked: ["Blocked", "bg-red-50 text-red-700"],

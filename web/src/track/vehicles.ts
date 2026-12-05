@@ -8,10 +8,10 @@ export type Vehicle = "scooter" | "bike" | "bicycle" | "car";
 const wheel = (cx: number) =>
   `<circle cx='${cx}' cy='82' r='11' fill='#1c1917'/><circle cx='${cx}' cy='82' r='5' fill='#d6d3d1'/>`;
 
-function scooter(accent: string, body: string): string {
+function scooter(box: string, body: string): string {
   return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100'>
   <ellipse cx='60' cy='93' rx='46' ry='4' fill='rgba(0,0,0,.2)'/>
-  <rect x='76' y='28' width='30' height='27' rx='3' fill='${accent}'/>
+  <rect x='76' y='28' width='30' height='27' rx='3' fill='${box}'/>
   <rect x='76' y='28' width='30' height='7' rx='2' fill='#fff' opacity='.35'/>
   <path d='M66 61 L58 35 Q56 30 50 31 L45 33 Q41 35 42 40 L48 61 Z' fill='#f59e0b'/>
   <path d='M50 38 L33 46 L35 50 L52 44 Z' fill='#f59e0b'/>
@@ -61,7 +61,7 @@ export function vehicleSVG(v: string, accent: string): string {
     case "bike":
       return scooter(accent, "#334155");
     default:
-      return scooter(accent, "#0f766e");
+      return scooter("#f59e0b", accent); // the platform's colour, amber delivery box
   }
 }
 

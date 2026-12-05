@@ -100,7 +100,7 @@ function SignUp(props: { onCreated: (c: { app: App; keys: NewKeys }) => void }) 
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. ForkFleet"
+          placeholder="e.g. BiteRush"
           className="mt-1 w-full rounded border border-white/10 bg-black px-2 py-1.5 text-[13px] text-neutral-100 outline-none focus:border-red-400/60"
         />
       </label>

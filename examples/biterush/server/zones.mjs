@@ -1,4 +1,4 @@
-// Bengaluru neighbourhoods ForkFleet serves. Restaurants and drivers are
+// Bengaluru neighbourhoods BiteRush serves. Restaurants and drivers are
 // placed by zone (a real platform would geocode addresses).
 export const ZONES = [
   { id: "indiranagar", name: "Indiranagar", lat: 12.9719, lng: 77.6412 },

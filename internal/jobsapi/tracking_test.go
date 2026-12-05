@@ -11,7 +11,7 @@ import (
 
 func TestTracking(t *testing.T) {
 	srv, _, _ := newServerWithValkey(t)
-	skA, _ := register(t, srv, "ForkFleet")
+	skA, _ := register(t, srv, "BiteRush")
 	skB, _ := register(t, srv, "Another App")
 	_, job := call(t, srv, "POST", "/v1/jobs", skA, map[string]any{
 		"pickup": map[string]any{"lat": 12.9719, "lng": 77.6412, "name": "Italian Darbaar", "ref": "rest-1"},

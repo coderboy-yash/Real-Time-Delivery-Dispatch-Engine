@@ -33,7 +33,7 @@ export function AdminRestaurants() {
 
   return (
     <>
-      <AdminTitle title="Restaurants" sub="Your restaurant partners and their menus. Stored in ForkFleet's backend — Dispatch Engine only sees a restaurant's location and name when an order is delivered from it." />
+      <AdminTitle title="Restaurants" sub="Your restaurant partners and their menus. Stored in BiteRush's backend — Dispatch Engine only sees a restaurant's location and name when an order is delivered from it." />
       {error && <p className="mb-3 text-sm text-red-700">{error}</p>}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
         <Card title={`${list.length} restaurants`}>
@@ -70,14 +70,14 @@ export function AdminRestaurants() {
                   <td className="py-2.5">
                     <button
                       onClick={() => act("PATCH", `/api/admin/restaurants/${r.id}`, { open: !r.open })}
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r.open ? "bg-teal-50 text-teal-700" : "bg-stone-100 text-stone-500"}`}
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r.open ? "bg-yellow-100 text-amber-800" : "bg-stone-100 text-stone-500"}`}
                     >
                       {r.open ? "Open" : "Closed"}
                     </button>
                   </td>
                   <td className="py-2.5 text-right">
                     <button
-                      onClick={() => act("DELETE", `/api/admin/restaurants/${r.id}`, undefined, `Remove ${r.name} from ForkFleet?`)}
+                      onClick={() => act("DELETE", `/api/admin/restaurants/${r.id}`, undefined, `Remove ${r.name} from BiteRush?`)}
                       className="text-xs text-stone-400 hover:text-red-700"
                     >
                       Remove

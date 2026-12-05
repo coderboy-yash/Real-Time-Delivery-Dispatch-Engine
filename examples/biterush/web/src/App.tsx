@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { isAdmin, useRoute } from "./lib/route";
 import { ADDRESSES, address, setAddress, useStore } from "./lib/store";
 import { Home } from "./pages/Home";
@@ -28,7 +28,7 @@ export function App() {
         {route.page === "admin-orders" && <AdminOrders />}
       </main>
       <footer className="border-t border-stone-200 py-5 text-center text-xs text-stone-500">
-        ForkFleet is a fictional demo brand. Deliveries are dispatched by{" "}
+        BiteRush is a fictional demo brand. Deliveries are dispatched by{" "}
         <a href="http://localhost:5173/#/docs" className="font-medium text-stone-700 underline underline-offset-2">
           Dispatch Engine
         </a>
@@ -38,13 +38,13 @@ export function App() {
   );
 }
 
-/** Demo switch between ForkFleet's two front-ends. */
+/** Demo switch between BiteRush's two front-ends. */
 function ModeBar(props: { admin: boolean }) {
   const tab = (on: boolean) => `rounded-full px-3 py-1 font-semibold ${on ? "bg-white text-ink" : "text-stone-300 hover:text-white"}`;
   return (
     <div className="bg-ink text-xs">
       <div className="mx-auto flex h-9 max-w-6xl items-center gap-2 px-5">
-        <span className="mr-2 text-stone-400">ForkFleet demo ·</span>
+        <span className="mr-2 text-stone-400">BiteRush demo ·</span>
         <a href="#/" className={tab(!props.admin)}>
           Customer UI
         </a>
@@ -69,7 +69,7 @@ function AdminHeader(props: { page: string }) {
         <span className="flex items-center gap-2 py-4">
           <Logo />
           <span className="text-lg font-extrabold">
-            Fork<span className="text-brand">Fleet</span> <span className="font-medium text-stone-500">Admin</span>
+            Bite<span className="text-brand">Rush</span> <span className="font-medium text-stone-500">Admin</span>
           </span>
         </span>
         <nav className="ml-4 flex gap-6">
@@ -91,7 +91,7 @@ function Header() {
         <a href="#/" className="flex items-center gap-2">
           <Logo />
           <span className="text-xl font-extrabold tracking-tight">
-            Fork<span className="text-brand">Fleet</span>
+            Bite<span className="text-brand">Rush</span>
           </span>
         </a>
         <AddressPicker />
@@ -135,7 +135,7 @@ function AddressPicker() {
                 setAddress(x.id);
                 setOpen(false);
               }}
-              className={`block w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-stone-50 ${x.id === a.id ? "bg-teal-50" : ""}`}
+              className={`block w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-stone-50 ${x.id === a.id ? "bg-yellow-50" : ""}`}
             >
               <div className="font-semibold">{x.label}</div>
               <div className="text-stone-500">{x.text}</div>
@@ -148,11 +148,19 @@ function AddressPicker() {
 }
 
 function Logo() {
+  const id = useId();
   return (
     <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="9" fill="#0f766e" />
-      <path d="M11 7v7a4 4 0 0 0 4 4v8M15 7v6M19 7v7a4 4 0 0 1-4 4" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
-      <path d="M22 13h4M23 17h3M22 21h4" stroke="#facc15" strokeWidth="2" strokeLinecap="round" />
+      <defs>
+        <mask id={id}>
+          <rect width="32" height="32" fill="#fff" />
+          <circle cx="24.5" cy="10" r="3.2" fill="#000" />
+          <circle cx="26.5" cy="14.8" r="2.6" fill="#000" />
+        </mask>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="#dc2626" />
+      <circle cx="18.5" cy="17" r="8.5" fill="#facc15" mask={`url(#${id})`} />
+      <path d="M4 13h5M3 17h6M4 21h5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

@@ -23,7 +23,7 @@
 .vscode/
 *.tsbuildinfo
 
-# ForkFleet demo: local keys/orders and installed packages
-/examples/forkfleet/.data/
-/examples/forkfleet/web/node_modules/
-/examples/forkfleet/web/dist/
+# BiteRush demo: local keys/orders and installed packages
+/examples/biterush/.data/
+/examples/biterush/web/node_modules/
+/examples/biterush/web/dist/

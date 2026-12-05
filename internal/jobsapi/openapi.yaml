@@ -47,7 +47,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, example: ForkFleet }
+                name: { type: string, example: BiteRush }
                 kind: { type: string, enum: [delivery, rides], default: delivery }
       responses:
         "201":

@@ -132,7 +132,7 @@ func register(t *testing.T, srv *httptest.Server, name string) (secret, publisha
 
 func TestAuthAndIsolation(t *testing.T) {
 	srv, store := newServer(t)
-	skA, pkA := register(t, srv, "ForkFleet")
+	skA, pkA := register(t, srv, "BiteRush")
 	skB, _ := register(t, srv, "Another App")
 
 	t.Run("no key, bad key, publishable key are refused", func(t *testing.T) {
