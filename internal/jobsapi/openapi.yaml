@@ -370,6 +370,54 @@ paths:
         "200":
           description: Unblocked.
 
+  /v1/quotes:
+    post:
+      summary: How soon could each pickup deliver here? (dark stores)
+      operationId: quoteDelivery
+      description: |
+        For quick commerce: send the dark stores (or kitchens) that could
+        fulfil an order and the customer's location. For each, Dispatch
+        Engine finds your free riders within 5 km, the fastest one's road
+        time to the pickup, and the road time on to the customer — so you
+        can choose the store and promise a time before the customer orders.
+        Nothing is stored. Add your own packing or preparation time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [drop, pickups]
+              properties:
+                drop: { $ref: "#/components/schemas/Stop" }
+                pickups:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items: { $ref: "#/components/schemas/Stop" }
+      responses:
+        "200":
+          description: One quote per pickup, fastest deliverable first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quotes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ref: { type: string, example: store-koramangala }
+                        pickup: { $ref: "#/components/schemas/Point" }
+                        ridersNearby: { type: integer, description: "Your free riders within 5 km of the pickup." }
+                        pickupEtaS: { type: integer, description: "Fastest of them to the pickup, by road." }
+                        tripS: { type: integer, description: "Pickup to drop, by road." }
+                        etaS: { type: integer, description: "pickupEtaS + tripS." }
+                        deliverable: { type: boolean }
+                        estimated: { type: boolean, description: "Road times fell back to straight-line estimates." }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     secretKey:

@@ -1,0 +1,8 @@
+[
+  { "id": "on-koramangala", "area": "Koramangala", "location": { "lat": 12.9345, "lng": 77.6229 } },
+  { "id": "on-indiranagar", "area": "Indiranagar", "location": { "lat": 12.9732, "lng": 77.6401 } },
+  { "id": "on-hsr", "area": "HSR Layout", "location": { "lat": 12.9128, "lng": 77.6389 } },
+  { "id": "on-jayanagar", "area": "Jayanagar", "location": { "lat": 12.9263, "lng": 77.5858 } },
+  { "id": "on-malleshwaram", "area": "Malleshwaram", "location": { "lat": 13.0028, "lng": 77.5712 } },
+  { "id": "on-marathahalli", "area": "Marathahalli", "location": { "lat": 12.9569, "lng": 77.7011 } }
+]

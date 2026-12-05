@@ -121,7 +121,9 @@ func mainErr() error {
 	}
 	defer vk.Close()
 	live := agents.NewLive(vk)
-	api := jobsapi.New(store, valhalla.New(valhallaURL, 3*time.Second), log, jobsapi.Options{
+	router := valhalla.New(valhallaURL, 3*time.Second)
+	api := jobsapi.New(store, router, log, jobsapi.Options{
+		Matrix:      router,
 		Apps:        appStore,
 		Limiter:     ratelimit.New(vk, float64(ratePerSec), 2*ratePerSec),
 		AllowSignup: allowSignup,

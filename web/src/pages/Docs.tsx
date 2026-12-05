@@ -11,6 +11,7 @@ const SECTIONS = [
   { id: "authentication", title: "Authentication" },
   { id: "agents", title: "Drivers (agents)" },
   { id: "rider-app", title: "Connecting your rider app" },
+  { id: "quotes", title: "Dark stores & quotes" },
   { id: "errors", title: "Errors & limits" },
   { id: "jobs-api", title: "API reference" },
   { id: "rider-stream", title: "Rider Stream API" },
@@ -52,6 +53,7 @@ export function Docs(props: { section: string }) {
               <RiderAppDocs />
             </>
           )}
+          {section === "quotes" && <Quotes />}
           {section === "errors" && <Errors />}
           {section === "jobs-api" && (
             <>
@@ -269,6 +271,54 @@ SEARCHING ─► UNASSIGNED                                (no driver found with
         <li>A created job is never lost, even if a dispatch server crashes; another takes over within ~10 s.</li>
         <li>Retries with the same <C>Idempotency-Key</C> never create a second job.</li>
       </ul>
+    </>
+  );
+}
+
+// ---- Dark stores & quotes ----------------------------------------------------
+
+function Quotes() {
+  return (
+    <>
+      <H1>Dark stores & quotes</H1>
+      <P>
+        Quick-commerce apps keep stock in small warehouses — dark stores — and show customers products and a delivery
+        time, never a store. Dispatch Engine already delivers from any pickup; the one thing such an app needs before the
+        order is a <b className="text-neutral-200">quote</b>: from each nearby store, how soon could a delivery reach this
+        customer right now, with my riders?
+      </P>
+      <Code label="curl">{`curl -X POST http://localhost:8080/v1/quotes \\
+  -H "Authorization: Bearer $DISPATCH_SECRET_KEY" \\
+  -d '{"drop": {"lat": 12.9105, "lng": 77.638},
+       "pickups": [{"lat": 12.9128, "lng": 77.6389, "ref": "store-hsr"},
+                   {"lat": 12.9345, "lng": 77.6229, "ref": "store-koramangala"}]}'`}</Code>
+      <div className="mt-3" />
+      <Code label="response (fastest deliverable first)">{`{ "quotes": [
+  { "ref": "store-hsr", "ridersNearby": 3, "pickupEtaS": 40, "tripS": 210, "etaS": 250, "deliverable": true },
+  { "ref": "store-koramangala", "ridersNearby": 2, "pickupEtaS": 95, "tripS": 540, "etaS": 635, "deliverable": true }
+]}`}</Code>
+      <H2>How it is computed</H2>
+      <ul className="mb-3 ml-5 list-disc space-y-1 text-[13px] text-neutral-400">
+        <li>Your free riders within 5 km of each pickup (another platform's riders never count).</li>
+        <li>One road-time matrix: those riders to each pickup; the fastest gives <C>pickupEtaS</C>.</li>
+        <li>One more: each pickup to the customer, <C>tripS</C>. <C>etaS</C> is the sum.</li>
+        <li>If routing is unavailable, straight-line estimates are used and <C>estimated</C> is true.</li>
+        <li>Nothing is stored — stores, stock and products stay in your system.</li>
+      </ul>
+      <H2>The usual flow</H2>
+      <ol className="mb-3 ml-5 list-decimal space-y-1 text-[13px] text-neutral-400">
+        <li>Customer sets an address: quote the stores within your serving radius, take the fastest that is deliverable, add your packing time — that is the "delivery in N minutes" you show.</li>
+        <li>Show that store's stock as the catalogue.</li>
+        <li>At checkout, quote again and take the fastest store that has every item; create the job with that store as the pickup (name it with your brand, not the store, if customers shouldn't see it).</li>
+        <li>Keep riders based at each store (their home zone): the nearest free rider is usually already outside.</li>
+      </ol>
+      <P>
+        See it working in{" "}
+        <a href="http://localhost:5176" className="text-red-300 underline underline-offset-2">
+          OrderNow
+        </a>
+        , a demo 10-minute grocery app built this way.
+      </P>
     </>
   );
 }

@@ -46,6 +46,7 @@ drivers stay in the platform's systems and arrive with each request.
 | **Tenants and API keys** — isolated fleets per platform, keys per tenant | Live |
 | **Driver tokens** — the platform's own drivers log in with signed tokens; no driver records kept; instant blocking | Live |
 | **Tracking widget** — per-job tracking token, embeddable live map with driver and ETA | Live |
+| **Delivery quotes** — fastest pickup for a customer right now (dark stores, quick commerce) | Live |
 | **Jobs API** — REST, idempotent `POST /v1/jobs`, OpenAPI spec | Live |
 | **Webhooks** — signed (HMAC), retried, delivered at least once | Next |
 | **Dispatch policies per tenant** — vehicle type, max pickup ETA, offer timeout, batching window | Next |

@@ -93,6 +93,7 @@ web: ## Run the demo UI dev server on http://localhost:5173
 web-install: ## Install UI dependencies (console + BiteRush demo shop)
 	cd web && npm ci
 	cd examples/biterush/web && npm ci
+	cd examples/ordernow/web && npm ci
 
 .PHONY: demo
 demo: ## Run demo API and UI together (Ctrl+C stops both)
@@ -117,5 +118,7 @@ dev: build ## Run EVERYTHING: all services (3 dispatch instances), simulator, de
 	(cd web && npm run dev) & \
 	node examples/biterush/server/server.mjs > logs/biterush.log 2>&1 & \
 	(cd examples/biterush/web && npm run dev -- --clearScreen false > ../../../logs/biterush-web.log 2>&1) & \
-	echo "Logs in logs/. Console: http://localhost:5173 · BiteRush demo shop: http://localhost:5175"; \
+	node examples/ordernow/server/server.mjs > logs/ordernow.log 2>&1 & \
+	(cd examples/ordernow/web && npm run dev -- --clearScreen false > ../../../logs/ordernow-web.log 2>&1) & \
+	echo "Logs in logs/. Console: http://localhost:5173 · BiteRush (food): http://localhost:5175 · OrderNow (groceries): http://localhost:5176"; \
 	wait

@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+/* VOICE  everyday quick commerce: dense, fast, cheerful
+   IDEA   a grocery shelf you can scroll: aisles as rails of product cards
+   PICTURE real product photos on every card and tile
+   COLOUR white page, OrderNow green for every action, sunny yellow for the brand and highlights
+   TYPE   Plus Jakarta Sans 800 for headings and prices, 500 for text
+   LAYOUT sticky header (brand, delivery time, search, cart); banners; aisle tiles; product rails; cart drawer */
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #128a3e; /* OrderNow green */
+  --color-brand-dark: #0d6b30;
+  --color-sun: #ffd33d;
+  --color-ink: #1f1f1f;
+  --color-mist: #f6f7f9;
+  --color-line: #e8e8ec;
+}
+html,
+body,
+#root {
+  min-height: 100%;
+}
+body {
+  background: #fff;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}

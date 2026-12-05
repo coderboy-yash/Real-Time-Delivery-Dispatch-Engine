@@ -23,6 +23,7 @@
 //	GET  /v1/agents/{id}             one driver's live status
 //	POST /v1/agents/{id}/block       block at once (disconnects; no more offers)
 //	POST /v1/agents/{id}/unblock     allow again
+//	POST /v1/quotes                  how soon could each candidate pickup deliver here? (dark stores)
 //	POST /v1/jobs/{id}/tracking      a tracking link for the customer (24 h)
 //	GET  /v1/tracking/{token}        PUBLIC: one delivery, as the customer sees it
 //	GET  /v1/openapi.yaml            this API as an OpenAPI 3.1 document
@@ -76,6 +77,7 @@ type API struct {
 	trackingPage   string // hosted tracking page; the token goes after "#"
 	legs           legCache
 	router         Router
+	matrix         Matrixer // road time matrix for quotes (optional; falls back to estimates)
 	log            *slog.Logger
 	area           geo.BBox
 }
@@ -89,6 +91,7 @@ type Options struct {
 	Riders         *dispatch.Riders   // live agent states (optional)
 	TrackingSecret []byte             // signs customer tracking links (default: dev-only secret)
 	TrackingPage   string             // hosted tracking page URL (default http://localhost:5173/track.html)
+	Matrix         Matrixer           // road times for /v1/quotes (Valhalla); optional
 	Limiter        *ratelimit.Limiter // per-key rate limit; nil disables it
 	AllowSignup    bool               // open sign-up (local sandbox only)
 }
@@ -106,7 +109,7 @@ func New(store *jobs.Store, router Router, log *slog.Logger, opts Options) *API 
 	}
 	return &API{trackingSecret: opts.TrackingSecret, trackingPage: opts.TrackingPage, store: store, apps: opts.Apps, limiter: opts.Limiter, signup: opts.AllowSignup,
 		agents: opts.Agents, agentSecret: opts.AgentSecret, locations: opts.Locations, riders: opts.Riders,
-		router: router, log: log, area: geo.Bengaluru}
+		router: router, matrix: opts.Matrix, log: log, area: geo.Bengaluru}
 }
 
 // Handler returns the routes.
@@ -123,6 +126,7 @@ func (a *API) Handler() http.Handler {
 		a.agentRoutes(mux)
 	}
 	a.trackingRoutes(mux)
+	a.quoteRoutes(mux)
 	mux.HandleFunc("GET /v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml")
 		_, _ = w.Write(OpenAPISpec)

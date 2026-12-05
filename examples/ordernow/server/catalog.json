@@ -1,0 +1,433 @@
+{
+  "categories": [
+    {
+      "id": "fruits-vegetables",
+      "name": "Fruits & Vegetables",
+      "tint": "#e9f7df"
+    },
+    {
+      "id": "dairy-bread-eggs",
+      "name": "Dairy, Bread & Eggs",
+      "tint": "#e6f1fb"
+    },
+    {
+      "id": "munchies",
+      "name": "Munchies",
+      "tint": "#fff1d6"
+    },
+    {
+      "id": "cold-drinks",
+      "name": "Cold Drinks & Juices",
+      "tint": "#ffe4e1"
+    },
+    {
+      "id": "breakfast",
+      "name": "Breakfast & Instant Food",
+      "tint": "#f3ead9"
+    },
+    {
+      "id": "atta-rice-dal",
+      "name": "Atta, Rice & Dal",
+      "tint": "#f5efe4"
+    },
+    {
+      "id": "tea-coffee",
+      "name": "Tea, Coffee & More",
+      "tint": "#efe6dd"
+    },
+    {
+      "id": "sweet-tooth",
+      "name": "Sweet Tooth",
+      "tint": "#fce4ef"
+    }
+  ],
+  "products": [
+    {
+      "id": "banana",
+      "cat": "fruits-vegetables",
+      "name": "Robusta Banana",
+      "unit": "6 pcs",
+      "price": 42,
+      "mrp": 55,
+      "q": "banana bunch"
+    },
+    {
+      "id": "apple",
+      "cat": "fruits-vegetables",
+      "name": "Shimla Apple",
+      "unit": "4 pcs (~600 g)",
+      "price": 129,
+      "mrp": 160,
+      "q": "red apples"
+    },
+    {
+      "id": "tomato",
+      "cat": "fruits-vegetables",
+      "name": "Tomato (Hybrid)",
+      "unit": "500 g",
+      "price": 24,
+      "mrp": 32,
+      "q": "tomatoes"
+    },
+    {
+      "id": "onion",
+      "cat": "fruits-vegetables",
+      "name": "Onion",
+      "unit": "1 kg",
+      "price": 39,
+      "mrp": 52,
+      "q": "red onions"
+    },
+    {
+      "id": "spinach",
+      "cat": "fruits-vegetables",
+      "name": "Spinach (Palak)",
+      "unit": "250 g",
+      "price": 22,
+      "mrp": 30,
+      "q": "spinach leaves"
+    },
+    {
+      "id": "coriander",
+      "cat": "fruits-vegetables",
+      "name": "Coriander Leaves",
+      "unit": "100 g",
+      "price": 12,
+      "mrp": 18,
+      "q": "coriander leaves"
+    },
+    {
+      "id": "lemon",
+      "cat": "fruits-vegetables",
+      "name": "Lemon",
+      "unit": "4 pcs",
+      "price": 20,
+      "mrp": 28,
+      "q": "lemons"
+    },
+    {
+      "id": "carrot",
+      "cat": "fruits-vegetables",
+      "name": "Carrot (Ooty)",
+      "unit": "500 g",
+      "price": 34,
+      "mrp": 45,
+      "q": "carrots"
+    },
+    {
+      "id": "milk",
+      "cat": "dairy-bread-eggs",
+      "name": "Toned Fresh Milk",
+      "unit": "500 ml",
+      "price": 28,
+      "mrp": 28,
+      "q": "glass of milk"
+    },
+    {
+      "id": "curd",
+      "cat": "dairy-bread-eggs",
+      "name": "Thick Set Curd",
+      "unit": "400 g",
+      "price": 45,
+      "mrp": 50,
+      "q": "dahi curd bowl"
+    },
+    {
+      "id": "paneer",
+      "cat": "dairy-bread-eggs",
+      "name": "Fresh Malai Paneer",
+      "unit": "200 g",
+      "price": 89,
+      "mrp": 99,
+      "q": "paneer cubes"
+    },
+    {
+      "id": "butter",
+      "cat": "dairy-bread-eggs",
+      "name": "Salted Butter",
+      "unit": "100 g",
+      "price": 58,
+      "mrp": 60,
+      "q": "butter block"
+    },
+    {
+      "id": "bread",
+      "cat": "dairy-bread-eggs",
+      "name": "Whole Wheat Bread",
+      "unit": "400 g",
+      "price": 50,
+      "mrp": 55,
+      "q": "sliced bread loaf"
+    },
+    {
+      "id": "eggs",
+      "cat": "dairy-bread-eggs",
+      "name": "Farm Fresh Eggs",
+      "unit": "6 pcs",
+      "price": 54,
+      "mrp": 66,
+      "q": "eggs"
+    },
+    {
+      "id": "chips",
+      "cat": "munchies",
+      "name": "Classic Salted Potato Chips",
+      "unit": "90 g",
+      "price": 30,
+      "mrp": 30,
+      "q": "potato chips"
+    },
+    {
+      "id": "nachos",
+      "cat": "munchies",
+      "name": "Cheese Nachos",
+      "unit": "150 g",
+      "price": 75,
+      "mrp": 99,
+      "q": "nachos"
+    },
+    {
+      "id": "peanuts",
+      "cat": "munchies",
+      "name": "Roasted Masala Peanuts",
+      "unit": "200 g",
+      "price": 55,
+      "mrp": 70,
+      "q": "roasted peanuts"
+    },
+    {
+      "id": "popcorn",
+      "cat": "munchies",
+      "name": "Butter Popcorn",
+      "unit": "90 g",
+      "price": 45,
+      "mrp": 50,
+      "q": "popcorn"
+    },
+    {
+      "id": "bhujia",
+      "cat": "munchies",
+      "name": "Aloo Bhujia",
+      "unit": "200 g",
+      "price": 52,
+      "mrp": 60,
+      "q": "bhujia namkeen"
+    },
+    {
+      "id": "orange-juice",
+      "cat": "cold-drinks",
+      "name": "Orange Juice (No Added Sugar)",
+      "unit": "1 L",
+      "price": 110,
+      "mrp": 135,
+      "q": "orange juice glass"
+    },
+    {
+      "id": "lemonade",
+      "cat": "cold-drinks",
+      "name": "Fresh Lime Soda",
+      "unit": "250 ml",
+      "price": 35,
+      "mrp": 40,
+      "q": "lemonade"
+    },
+    {
+      "id": "coconut-water",
+      "cat": "cold-drinks",
+      "name": "Tender Coconut Water",
+      "unit": "1 pc",
+      "price": 55,
+      "mrp": 60,
+      "q": "tender coconut"
+    },
+    {
+      "id": "lassi",
+      "cat": "cold-drinks",
+      "name": "Mango Lassi",
+      "unit": "200 ml",
+      "price": 30,
+      "mrp": 35,
+      "q": "mango lassi"
+    },
+    {
+      "id": "cold-coffee",
+      "cat": "cold-drinks",
+      "name": "Iced Cold Coffee",
+      "unit": "180 ml",
+      "price": 45,
+      "mrp": 50,
+      "q": "iced coffee glass"
+    },
+    {
+      "id": "oats",
+      "cat": "breakfast",
+      "name": "Rolled Oats",
+      "unit": "1 kg",
+      "price": 179,
+      "mrp": 210,
+      "q": "rolled oats"
+    },
+    {
+      "id": "cornflakes",
+      "cat": "breakfast",
+      "name": "Corn Flakes",
+      "unit": "475 g",
+      "price": 165,
+      "mrp": 190,
+      "q": "corn flakes bowl"
+    },
+    {
+      "id": "instant-noodles",
+      "cat": "breakfast",
+      "name": "Masala Instant Noodles",
+      "unit": "4 x 70 g",
+      "price": 56,
+      "mrp": 60,
+      "q": "instant noodles"
+    },
+    {
+      "id": "poha",
+      "cat": "breakfast",
+      "name": "Thick Poha",
+      "unit": "500 g",
+      "price": 48,
+      "mrp": 60,
+      "q": "poha"
+    },
+    {
+      "id": "muesli",
+      "cat": "breakfast",
+      "name": "Fruit & Nut Muesli",
+      "unit": "500 g",
+      "price": 249,
+      "mrp": 299,
+      "q": "muesli"
+    },
+    {
+      "id": "basmati",
+      "cat": "atta-rice-dal",
+      "name": "Basmati Rice",
+      "unit": "1 kg",
+      "price": 139,
+      "mrp": 175,
+      "q": "basmati rice grains"
+    },
+    {
+      "id": "atta",
+      "cat": "atta-rice-dal",
+      "name": "Whole Wheat Atta",
+      "unit": "5 kg",
+      "price": 245,
+      "mrp": 290,
+      "q": "wheat flour"
+    },
+    {
+      "id": "toor-dal",
+      "cat": "atta-rice-dal",
+      "name": "Toor Dal",
+      "unit": "1 kg",
+      "price": 165,
+      "mrp": 199,
+      "q": "toor dal"
+    },
+    {
+      "id": "rajma",
+      "cat": "atta-rice-dal",
+      "name": "Rajma (Red Kidney Beans)",
+      "unit": "500 g",
+      "price": 92,
+      "mrp": 115,
+      "q": "red kidney beans"
+    },
+    {
+      "id": "chana",
+      "cat": "atta-rice-dal",
+      "name": "Kabuli Chana",
+      "unit": "500 g",
+      "price": 85,
+      "mrp": 105,
+      "q": "chickpeas"
+    },
+    {
+      "id": "tea",
+      "cat": "tea-coffee",
+      "name": "Assam Tea Leaves",
+      "unit": "250 g",
+      "price": 120,
+      "mrp": 145,
+      "q": "tea leaves"
+    },
+    {
+      "id": "masala-chai",
+      "cat": "tea-coffee",
+      "name": "Masala Chai Premix",
+      "unit": "10 sachets",
+      "price": 99,
+      "mrp": 120,
+      "q": "masala chai"
+    },
+    {
+      "id": "coffee-beans",
+      "cat": "tea-coffee",
+      "name": "Chikmagalur Coffee Beans",
+      "unit": "250 g",
+      "price": 299,
+      "mrp": 349,
+      "q": "roasted coffee beans"
+    },
+    {
+      "id": "green-tea",
+      "cat": "tea-coffee",
+      "name": "Green Tea",
+      "unit": "25 bags",
+      "price": 145,
+      "mrp": 175,
+      "q": "green tea cup"
+    },
+    {
+      "id": "honey",
+      "cat": "tea-coffee",
+      "name": "Wild Forest Honey",
+      "unit": "250 g",
+      "price": 159,
+      "mrp": 199,
+      "q": "honey jar"
+    },
+    {
+      "id": "chocolate",
+      "cat": "sweet-tooth",
+      "name": "70% Dark Chocolate",
+      "unit": "100 g",
+      "price": 145,
+      "mrp": 175,
+      "q": "dark chocolate"
+    },
+    {
+      "id": "ice-cream",
+      "cat": "sweet-tooth",
+      "name": "Alphonso Mango Ice Cream",
+      "unit": "500 ml",
+      "price": 179,
+      "mrp": 220,
+      "q": "vanilla ice cream"
+    },
+    {
+      "id": "gulab-jamun",
+      "cat": "sweet-tooth",
+      "name": "Gulab Jamun",
+      "unit": "500 g",
+      "price": 120,
+      "mrp": 140,
+      "q": "gulab jamun"
+    },
+    {
+      "id": "cookies",
+      "cat": "sweet-tooth",
+      "name": "Choco Chip Cookies",
+      "unit": "150 g",
+      "price": 60,
+      "mrp": 75,
+      "q": "chocolate chip cookies"
+    }
+  ]
+}

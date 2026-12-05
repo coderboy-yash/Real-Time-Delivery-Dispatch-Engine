@@ -77,6 +77,13 @@ Every major design choice has a short note in [docs/decisions/](docs/decisions/)
   takes orders. Drivers on shift are simulated with exactly the tokens
   BiteRush issued; the customer watches the partner's vehicle move along the
   road to their door in the embedded tracking widget.
+- **Dark stores** (quick commerce): `POST /v1/quotes` answers "from each of
+  these pickups, how soon could my riders deliver here right now?" (live rider
+  positions + two Valhalla matrix calls, nothing stored).
+  **OrderNow** ([examples/ordernow](examples/ordernow/)) is a demo 10-minute
+  grocery app built on it, running **at the same time as BiteRush**: customers
+  see products and "Delivery in N minutes", its backend picks the fastest dark
+  store that has the goods. Two platforms, two isolated fleets, one engine.
 
 ### Phase 3: several dispatch instances
 

@@ -27,3 +27,6 @@
 /examples/biterush/.data/
 /examples/biterush/web/node_modules/
 /examples/biterush/web/dist/
+/examples/ordernow/.data/
+/examples/ordernow/web/node_modules/
+/examples/ordernow/web/dist/
