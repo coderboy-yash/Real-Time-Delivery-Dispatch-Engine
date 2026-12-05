@@ -31,7 +31,7 @@ export function Card(props: { title?: string; action?: ReactNode; children: Reac
 export function AdminTitle(props: { title: string; sub: string }) {
   return (
     <div className="mb-5">
-      <h1 className="text-2xl font-extrabold">{props.title}</h1>
+      <h1 className="text-[32px] font-extrabold">{props.title}</h1>
       <p className="text-sm text-stone-500">{props.sub}</p>
     </div>
   );

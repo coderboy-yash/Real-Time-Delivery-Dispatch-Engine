@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, rupees, type Restaurant } from "../../lib/api";
 import { VegMark } from "../../ui/Art";
 import { Card, input } from "./common";
+import { DishArt, dishKind } from "../../ui/DishArt";
 
 type AdminRestaurant = Restaurant & { open: boolean; menu: NonNullable<Restaurant["menu"]> };
 
@@ -41,9 +42,13 @@ export function AdminMenu(props: { id: string }) {
       <a href="#/admin/restaurants" className="text-sm text-stone-500 hover:text-ink">
         ← Restaurants
       </a>
-      <h1 className="mt-1 mb-5 text-2xl font-extrabold">
-        {r.art.emoji} {r.name} <span className="text-base font-medium text-stone-500">· menu</span>
-      </h1>
+      <div className="mt-2 mb-6 flex items-center gap-4">
+        <DishArt kind={dishKind(r)} className="h-16 w-24 shrink-0 rounded-2xl" scale={1.1} />
+        <div>
+          <h1 className="text-[32px] font-extrabold">{r.name}</h1>
+          <p className="text-stone-600">Menu · {r.cuisine} · {r.area}</p>
+        </div>
+      </div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
           {r.menu.length === 0 && <Card>No dishes yet — add the first one.</Card>}

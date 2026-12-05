@@ -185,10 +185,8 @@ const uniqueId = (base, taken) => {
   return id;
 };
 
-const ART = [
-  ["#fde68a", "#f97316"], ["#fecaca", "#b91c1c"], ["#bbf7d0", "#047857"], ["#bfdbfe", "#1d4ed8"],
-  ["#e9d5ff", "#7e22ce"], ["#fed7aa", "#b45309"], ["#fecdd3", "#be123c"], ["#d9f99d", "#4d7c0f"],
-];
+// Dish pictures the website can draw (see web/src/ui/DishArt.tsx).
+const DISHES = ["thali", "biryani", "dosa", "pizza", "noodles", "momos", "kebab", "chaat", "bowl", "coffee"];
 
 // ---- Customer UI API ------------------------------------------------------------------
 
@@ -240,7 +238,7 @@ async function placeOrder(body) {
   const link = await dispatch.createTrackingLink(job.id);
   const order = {
     id,
-    restaurant: { id: r.id, name: r.name, area: r.area, location: r.location, prepMin: r.prepMin },
+    restaurant: { id: r.id, name: r.name, area: r.area, location: r.location, prepMin: r.prepMin, kind: r.art?.kind },
     lines,
     bill,
     address: { label: a.label ?? "", text: a.text ?? "", lat: a.lat, lng: a.lng },
@@ -261,7 +259,7 @@ function addRestaurant(b) {
   if (!zone) throw new HttpError(422, "choose a zone");
   const name = str(b.name, 60, "name");
   const taken = new Set(db.restaurants.map((r) => r.id));
-  const [from, to] = ART[db.restaurants.length % ART.length];
+  if (b.dish !== undefined && !DISHES.includes(b.dish)) throw new HttpError(422, `dish must be one of ${DISHES.join(", ")}`);
   const jitter = () => (Math.random() - 0.5) * 0.008; // within ~400 m of the zone centre
   const r = {
     id: uniqueId(slug(name), taken),
@@ -274,7 +272,7 @@ function addRestaurant(b) {
     rating: 4.2,
     priceForTwo: Math.max(100, Math.min(5000, Number(b.priceForTwo) || 400)),
     prepMin: Math.max(5, Math.min(60, Number(b.prepMin) || 12)),
-    art: { emoji: (typeof b.emoji === "string" && b.emoji.trim().slice(0, 4)) || "🍽️", from, to },
+    art: { kind: b.dish || "thali" },
     open: true,
     menu: [],
   };

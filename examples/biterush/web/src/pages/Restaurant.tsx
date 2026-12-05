@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { api, rupees, type MenuItem, type Order, type Restaurant } from "../lib/api";
 import { go } from "../lib/route";
 import { DELIVERY_RADIUS_M, address, changeQty, clearCart, distanceM, promiseMin, rememberOrder, useStore } from "../lib/store";
-import { Art, VegMark } from "../ui/Art";
+import { VegMark } from "../ui/Art";
+import { DishArt, dishKind } from "../ui/DishArt";
+import { Ticket, type TicketLine } from "../ui/Ticket";
 
 export function RestaurantPage(props: { id: string }) {
   const [r, setR] = useState<Restaurant | null>(null);
@@ -15,103 +17,125 @@ export function RestaurantPage(props: { id: string }) {
     api<Restaurant>("GET", `/api/restaurants/${props.id}`).then(setR).catch((e) => setError(e.message));
   }, [props.id]);
 
-  if (error) return <p className="text-red-700">{error}</p>;
-  if (!r) return <p className="text-stone-500">Loading…</p>;
+  if (error) return <p className="text-brand">{error}</p>;
+  if (!r) return <p className="text-stone-600">Loading the menu…</p>;
   const m = distanceM(here, r.location);
+  const far = m > DELIVERY_RADIUS_M;
+  const qtyOf = (id: string) => (s.cart.restaurant?.id === r.id ? (s.cart.lines.find((l) => l.item.id === id)?.qty ?? 0) : 0);
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_360px]">
-      <div>
-        <div className="flex overflow-hidden rounded-2xl border border-amber-200 bg-white">
-          <Art r={r} className="w-44 shrink-0" big />
-          <div className="p-5">
-            <h1 className="text-2xl font-extrabold">{r.name}</h1>
-            <p className="text-stone-500">{r.cuisine}</p>
-            <p className="mt-1 text-sm text-stone-500">{r.address}</p>
-            <div className="mt-3 flex gap-4 text-sm">
-              <span className="rounded-md bg-green-700 px-2 py-0.5 font-bold text-white">★ {r.rating}</span>
-              <span className="font-medium">{m > DELIVERY_RADIUS_M ? "Too far from your address" : `${promiseMin(r, m)} min`}</span>
-              <span className="text-stone-500">{(m / 1000).toFixed(1)} km away</span>
-            </div>
+    <>
+      <a href="#/" className="text-sm font-medium text-stone-600 hover:text-ink">
+        ← All restaurants
+      </a>
+      <header className="mt-3 grid overflow-hidden rounded-[24px] bg-paper ring-1 ring-ink/8 sm:grid-cols-[280px_minmax(0,1fr)]">
+        <DishArt kind={dishKind(r)} className="block h-44 w-full sm:h-full" scale={1.05} />
+        <div className="p-6 sm:p-7">
+          <h1 className="text-[clamp(30px,3.6vw,42px)] font-extrabold">{r.name}</h1>
+          <p className="mt-1 text-lg text-stone-600">{r.cuisine}</p>
+          <p className="text-sm text-stone-500">{r.address}</p>
+          <div className="mt-5 flex flex-wrap gap-x-8 gap-y-3">
+            <Fact big={`${r.rating.toFixed(1)} ★`} small="rating" tone="leaf" />
+            <Fact big={far ? "—" : `${promiseMin(r, m)} min`} small={far ? "too far to deliver" : "to your door"} />
+            <Fact big={`${(m / 1000).toFixed(1)} km`} small={`from ${here.label.toLowerCase()}`} />
+            <Fact big={rupees(r.priceForTwo)} small="for two" />
           </div>
         </div>
+      </header>
 
-        <label className="mt-5 flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={vegOnly} onChange={(e) => setVegOnly(e.target.checked)} className="accent-green-700" />
-          Veg only
-        </label>
-
-        {r.menu?.map((sec) => {
-          const items = sec.items.filter((i) => !vegOnly || i.veg);
-          if (!items.length) return null;
-          return (
-            <section key={sec.section} className="mt-6">
-              <h2 className="mb-2 text-lg font-bold">{sec.section}</h2>
-              <div className="divide-y divide-stone-200 rounded-2xl border border-amber-200 bg-white">
-                {items.map((item) => (
-                  <ItemRow key={item.id} r={r} item={item} qty={s.cart.restaurant?.id === r.id ? (s.cart.lines.find((l) => l.item.id === item.id)?.qty ?? 0) : 0} />
-                ))}
+      <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <section className="rounded-[24px] bg-paper px-5 py-6 ring-1 ring-ink/8 sm:px-8">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-2xl font-extrabold">Menu</h2>
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={vegOnly} onChange={(e) => setVegOnly(e.target.checked)} className="h-4 w-4 accent-[#1f8a3a]" />
+              Veg only
+            </label>
+          </div>
+          {r.menu?.map((sec) => {
+            const items = sec.items.filter((i) => !vegOnly || i.veg);
+            if (!items.length) return null;
+            return (
+              <div key={sec.section} className="mt-7">
+                <h3 className="border-b-2 border-brand pb-1.5 text-lg font-bold text-brand">{sec.section}</h3>
+                <ul>
+                  {items.map((item) => (
+                    <ItemRow key={item.id} item={item} qty={qtyOf(item.id)} onChange={(d) => changeQty(r, item, d)} />
+                  ))}
+                </ul>
               </div>
-            </section>
-          );
-        })}
+            );
+          })}
+        </section>
+        <Cart r={r} far={far} distance={m} />
       </div>
-      <CartPanel r={r} far={m > DELIVERY_RADIUS_M} distance={m} />
+    </>
+  );
+}
+
+function Fact(props: { big: string; small: string; tone?: "leaf" }) {
+  return (
+    <div>
+      <div className={`text-xl font-extrabold whitespace-nowrap ${props.tone === "leaf" ? "text-leaf" : ""}`}>{props.big}</div>
+      <div className="text-xs text-stone-500">{props.small}</div>
     </div>
   );
 }
 
-function ItemRow(props: { r: Restaurant; item: MenuItem; qty: number }) {
+function ItemRow(props: { item: MenuItem; qty: number; onChange: (delta: number) => void }) {
   const { item } = props;
   return (
-    <div className="flex items-center gap-4 p-4">
+    <li className="flex items-center gap-4 border-b border-dashed border-amber-200 py-4 last:border-0">
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+        <div className="flex items-end">
           <VegMark veg={item.veg} />
-          {item.bestseller && <span className="text-xs font-semibold text-amber-600">★ Bestseller</span>}
+          <span className="ml-2.5 font-semibold">{item.name}</span>
+          <span className="leader" />
+          <span className="font-bold tabular-nums">{rupees(item.price)}</span>
         </div>
-        <div className="mt-0.5 font-semibold">{item.name}</div>
-        <div className="text-sm font-medium">{rupees(item.price)}</div>
-        <div className="mt-0.5 text-sm text-stone-500">{item.desc}</div>
+        <p className="mt-1 pl-[26px] text-sm text-stone-500">
+          {item.bestseller && <span className="mr-2 rounded bg-sun px-1.5 py-px text-xs font-bold text-ink">Bestseller</span>}
+          {item.desc}
+        </p>
       </div>
-      <Stepper qty={props.qty} onChange={(d) => changeQty(props.r, item, d)} />
-    </div>
+      <Stepper qty={props.qty} onChange={props.onChange} />
+    </li>
   );
 }
 
-function Stepper(props: { qty: number; onChange: (delta: number) => void }) {
+function Stepper(props: { qty: number; onChange: (delta: number) => void; small?: boolean }) {
+  const size = props.small ? "h-8 w-[84px] text-sm" : "h-10 w-[96px]";
   if (props.qty === 0) {
     return (
-      <button onClick={() => props.onChange(1)} className="w-24 rounded-lg border border-stone-300 bg-white py-1.5 text-sm font-bold text-brand shadow-sm hover:bg-red-50">
-        ADD
+      <button onClick={() => props.onChange(1)} className={`${size} shrink-0 rounded-xl bg-sun font-extrabold text-ink shadow-[0_3px_0_#d9a40d] hover:bg-yellow-300 active:translate-y-px active:shadow-none`}>
+        Add
       </button>
     );
   }
   return (
-    <div className="flex w-24 items-center justify-between rounded-lg bg-brand py-1.5 text-sm font-bold text-white shadow-sm">
-      <button onClick={() => props.onChange(-1)} className="px-3">
+    <div className={`${size} flex shrink-0 items-center justify-between rounded-xl bg-brand font-extrabold text-white shadow-[0_3px_0_#a8160f]`}>
+      <button onClick={() => props.onChange(-1)} className="h-full px-3" aria-label="One less">
         −
       </button>
-      {props.qty}
-      <button onClick={() => props.onChange(1)} className="px-3">
+      <span className="tabular-nums">{props.qty}</span>
+      <button onClick={() => props.onChange(1)} className="h-full px-3" aria-label="One more">
         +
       </button>
     </div>
   );
 }
 
-function CartPanel(props: { r: Restaurant; far: boolean; distance: number }) {
+function Cart(props: { r: Restaurant; far: boolean; distance: number }) {
   const s = useStore();
   const here = address(s);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const mine = s.cart.restaurant?.id === props.r.id;
-  const lines = mine ? s.cart.lines : [];
-  const itemTotal = lines.reduce((n, l) => n + l.item.price * l.qty, 0);
+  const lines = s.cart.restaurant?.id === props.r.id ? s.cart.lines : [];
+  const ticketLines: TicketLine[] = lines.map((l) => ({ id: l.item.id, name: l.item.name, price: l.item.price, qty: l.qty, veg: l.item.veg }));
   // An estimate; the backend computes the real bill.
-  const deliveryFee = 25 + Math.max(0, Math.ceil((props.distance - 3000) / 1000)) * 8;
-  const taxes = Math.round(itemTotal * 0.05);
-  const total = itemTotal + deliveryFee + 5 + taxes;
+  const itemTotal = lines.reduce((n, l) => n + l.item.price * l.qty, 0);
+  const bill = { itemTotal, deliveryFee: 25 + Math.max(0, Math.ceil((props.distance - 3000) / 1000)) * 8, platformFee: 5, taxes: Math.round(itemTotal * 0.05), total: 0 };
+  bill.total = bill.itemTotal + bill.deliveryFee + bill.platformFee + bill.taxes;
 
   const place = async () => {
     setBusy(true);
@@ -132,59 +156,37 @@ function CartPanel(props: { r: Restaurant; far: boolean; distance: number }) {
     }
   };
 
+  if (lines.length === 0) {
+    return (
+      <aside className="ticket rounded-t-2xl px-5 pt-5 pb-7 lg:sticky lg:top-24">
+        <h2 className="text-xl font-extrabold">Your order</h2>
+        <p className="rule mt-4 pt-4 text-sm text-stone-500">Nothing yet. Tap Add on any dish — your ticket builds up here.</p>
+      </aside>
+    );
+  }
   return (
-    <aside className="h-fit rounded-2xl border border-amber-200 bg-white p-5 lg:sticky lg:top-24">
-      <h2 className="text-lg font-bold">Your order</h2>
-      {lines.length === 0 ? (
-        <p className="mt-3 text-sm text-stone-500">Your cart is empty. Add something tasty from the menu.</p>
-      ) : (
-        <>
-          <ul className="mt-3 space-y-2 text-sm">
-            {lines.map((l) => (
-              <li key={l.item.id} className="flex items-center gap-2">
-                <VegMark veg={l.item.veg} />
-                <span className="flex-1">
-                  {l.item.name} × {l.qty}
-                </span>
-                <span className="font-medium">{rupees(l.item.price * l.qty)}</span>
-              </li>
-            ))}
-          </ul>
-          <dl className="mt-4 space-y-1 border-t border-dashed border-stone-300 pt-3 text-sm text-stone-600">
-            <Row k="Item total" v={rupees(itemTotal)} />
-            <Row k={`Delivery fee · ${(props.distance / 1000).toFixed(1)} km`} v={rupees(deliveryFee)} />
-            <Row k="Platform fee" v={rupees(5)} />
-            <Row k="GST (5%)" v={rupees(taxes)} />
-            <div className="flex justify-between border-t border-amber-200 pt-2 text-base font-bold text-ink">
-              <span>To pay</span>
-              <span>{rupees(total)}</span>
-            </div>
-          </dl>
-          <div className="mt-4 rounded-xl bg-stone-50 p-3 text-sm">
-            <div className="text-xs font-semibold tracking-wide text-stone-500 uppercase">Delivering to</div>
-            <div className="font-semibold">{here.label}</div>
-            <div className="text-stone-500">{here.text}</div>
-          </div>
-          <button
-            disabled={busy || props.far}
-            onClick={place}
-            className="mt-4 w-full rounded-xl bg-brand py-3 font-bold text-white enabled:hover:bg-brand-dark disabled:opacity-50"
-          >
-            {props.far ? "Too far to deliver" : busy ? "Placing order…" : `Place order · ${rupees(total)}`}
-          </button>
-          <p className="mt-2 text-center text-xs text-stone-400">Pay on delivery (demo — no payment taken)</p>
-        </>
-      )}
-      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+    <aside className="lg:sticky lg:top-24">
+      <Ticket
+        title="Your order"
+        sub={props.r.name}
+        lines={ticketLines}
+        bill={bill}
+        distanceKm={props.distance / 1000}
+        stepper={(l) => <Stepper small qty={l.qty} onChange={(d) => changeQty(props.r, lines.find((x) => x.item.id === l.id)!.item, d)} />}
+      >
+        <div className="mt-5 rounded-xl bg-amber-50 px-3.5 py-3 text-sm ring-1 ring-amber-200">
+          <span className="font-bold">{here.label}</span> <span className="text-stone-600">· {here.text}</span>
+        </div>
+        <button
+          disabled={busy || props.far}
+          onClick={place}
+          className="mt-4 w-full rounded-xl bg-brand py-3.5 text-lg font-extrabold text-white shadow-[0_4px_0_#a8160f] enabled:hover:bg-[#c41f18] enabled:active:translate-y-px disabled:opacity-50"
+        >
+          {props.far ? "Too far to deliver" : busy ? "Placing your order…" : `Place order · ${rupees(bill.total)}`}
+        </button>
+        <p className="mt-2.5 text-center text-xs text-stone-500">Pay on delivery · demo, no payment taken</p>
+        {error && <p className="mt-2 text-sm text-brand">{error}</p>}
+      </Ticket>
     </aside>
-  );
-}
-
-function Row(props: { k: string; v: string }) {
-  return (
-    <div className="flex justify-between">
-      <dt>{props.k}</dt>
-      <dd>{props.v}</dd>
-    </div>
   );
 }

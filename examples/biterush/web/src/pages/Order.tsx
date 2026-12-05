@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, rupees, type Order } from "../lib/api";
-import { VegMark } from "../ui/Art";
+import { api, type Order } from "../lib/api";
+import { Ticket } from "../ui/Ticket";
 
 const CANCELLABLE = ["SEARCHING", "OFFERED", "ASSIGNED", "AT_PICKUP"];
-const DONE = ["DELIVERED", "CANCELLED", "UNASSIGNED"];
+const HEADLINE: Record<string, string> = {
+  SEARCHING: "Order placed",
+  OFFERED: "Order placed",
+  ASSIGNED: "Your order is on its way",
+  AT_PICKUP: "Your order is being packed",
+  PICKED_UP: "Your order is on its way",
+  DELIVERED: "Delivered — enjoy your meal",
+  CANCELLED: "Order cancelled",
+  UNASSIGNED: "We couldn't find a partner",
+};
 
 /** Order page. The live map, partner and ETA are Dispatch Engine's widget:
  *  BiteRush only passes the tracking token it got from its backend. */
@@ -34,64 +43,48 @@ export function OrderPage(props: { id: string }) {
     }
   };
 
-  if (error && !order) return <p className="text-red-700">{error}</p>;
-  if (!order) return <p className="text-stone-500">Loading your order…</p>;
-  const status = order.deliveryStatus ?? "";
+  if (error && !order) return <p className="text-brand">{error}</p>;
+  if (!order) return <p className="text-stone-600">Loading your order…</p>;
+  const status = order.deliveryStatus ?? "SEARCHING";
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
-      <div>
-        <h1 className="mb-1 text-2xl font-extrabold">
-          {status === "DELIVERED" ? "Delivered — enjoy!" : DONE.includes(status) ? "Order closed" : "Your order is on its way"}
-        </h1>
-        <p className="mb-4 text-sm text-stone-500">
-          Order #{order.id} · {order.restaurant.name}, {order.restaurant.area}
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="min-w-0">
+        <a href="#/orders" className="text-sm font-medium text-stone-600 hover:text-ink">
+          ← Your orders
+        </a>
+        <h1 className="mt-2 text-[clamp(30px,3.6vw,42px)] font-extrabold">{HEADLINE[status] ?? "Your order"}</h1>
+        <p className="mt-1 mb-5 text-stone-600">
+          From <b className="text-ink">{order.restaurant.name}</b>, {order.restaurant.area} · to {order.address.label.toLowerCase()}
         </p>
         {/* Everything inside this element is rendered by Dispatch Engine. */}
-        <dispatch-tracking token={order.trackingToken} accent="dc2626" style={{ height: 620, display: "block" }} className="rounded-2xl border border-amber-200 shadow-sm" />
+        <dispatch-tracking
+          token={order.trackingToken}
+          accent="d7261e"
+          style={{ height: 600, display: "block" }}
+          className="overflow-hidden rounded-[24px] bg-paper ring-1 ring-ink/10"
+        />
       </div>
 
-      <aside className="h-fit space-y-4 lg:sticky lg:top-24">
-        <div className="rounded-2xl border border-amber-200 bg-white p-5">
-          <h2 className="font-bold">Order summary</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {order.lines.map((l) => (
-              <li key={l.id} className="flex items-center gap-2">
-                <VegMark veg={l.veg} />
-                <span className="flex-1">
-                  {l.name} × {l.qty}
-                </span>
-                <span>{rupees(l.price * l.qty)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-3 space-y-1 border-t border-dashed border-stone-300 pt-3 text-sm text-stone-600">
-            <div className="flex justify-between">
-              <span>Item total</span>
-              <span>{rupees(order.bill.itemTotal)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Delivery, platform fee, GST</span>
-              <span>{rupees(order.bill.deliveryFee + order.bill.platformFee + order.bill.taxes)}</span>
-            </div>
-            <div className="flex justify-between pt-1 text-base font-bold text-ink">
-              <span>Paid on delivery</span>
-              <span>{rupees(order.bill.total)}</span>
-            </div>
+      <aside className="space-y-4 lg:sticky lg:top-24 lg:mt-[88px]">
+        <Ticket
+          title={`Order #${order.id.slice(2, 8)}`}
+          sub={`${order.restaurant.name} · placed ${new Date(order.placedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`}
+          lines={order.lines}
+          bill={order.bill}
+          distanceKm={order.distanceM / 1000}
+        >
+          <div className="mt-5 rounded-xl bg-amber-50 px-3.5 py-3 text-sm ring-1 ring-amber-200">
+            <span className="font-bold">{order.address.label}</span> <span className="text-stone-600">· {order.address.text}</span>
           </div>
-        </div>
-        <div className="rounded-2xl border border-amber-200 bg-white p-5 text-sm">
-          <div className="text-xs font-semibold tracking-wide text-stone-500 uppercase">Delivering to</div>
-          <div className="font-semibold">{order.address.label}</div>
-          <div className="text-stone-500">{order.address.text}</div>
-          <div className="mt-3 text-xs text-stone-400">Placed {new Date(order.placedAt).toLocaleString("en-IN")}</div>
-        </div>
+          <p className="mt-3 text-center text-xs text-stone-500">Paid on delivery</p>
+        </Ticket>
         {CANCELLABLE.includes(status) && !order.cancelledAt && (
-          <button onClick={cancel} className="w-full rounded-xl border border-stone-300 bg-white py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">
+          <button onClick={cancel} className="w-full rounded-xl border-2 border-ink/15 bg-paper py-3 text-sm font-bold text-stone-700 hover:border-brand hover:text-brand">
             Cancel order
           </button>
         )}
-        {error && <p className="text-sm text-red-700">{error}</p>}
+        {error && <p className="text-sm text-brand">{error}</p>}
       </aside>
     </div>
   );

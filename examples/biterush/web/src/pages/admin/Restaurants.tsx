@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Restaurant } from "../../lib/api";
 import { AdminTitle, Card, input, type Zone } from "./common";
+import { DISH_KINDS, DishArt, dishKind, type DishKind } from "../../ui/DishArt";
 
 type AdminRestaurant = Restaurant & { open: boolean; zone: string; menu: NonNullable<Restaurant["menu"]> };
 
@@ -52,9 +53,7 @@ export function AdminRestaurants() {
                 <tr key={r.id} className="border-b border-stone-100">
                   <td className="py-2.5">
                     <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg text-lg" style={{ background: `linear-gradient(135deg, ${r.art.from}, ${r.art.to})` }}>
-                        {r.art.emoji}
-                      </span>
+                      <DishArt kind={dishKind(r)} className="h-11 w-11 shrink-0 rounded-xl" scale={1.25} />
                       <div>
                         <div className="font-semibold">{r.name}</div>
                         <div className="text-xs text-stone-500">{r.cuisine}</div>
@@ -95,7 +94,7 @@ export function AdminRestaurants() {
 }
 
 function AddRestaurant(props: { zones: Zone[]; onAdded: () => void }) {
-  const [f, setF] = useState({ name: "", cuisine: "", zone: "", address: "", priceForTwo: "400", prepMin: "12", emoji: "🍜" });
+  const [f, setF] = useState({ name: "", cuisine: "", zone: "", address: "", priceForTwo: "400", prepMin: "12", dish: "thali" });
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
@@ -121,22 +120,29 @@ function AddRestaurant(props: { zones: Zone[]; onAdded: () => void }) {
           Cuisine
           <input value={f.cuisine} onChange={set("cuisine")} placeholder="Tibetan · Momos" className={input} />
         </label>
-        <div className="grid grid-cols-[1fr_80px] gap-3">
+        <label className="block font-medium">
+          Zone
+          <select value={f.zone} onChange={set("zone")} className={input}>
+            <option value="">Choose…</option>
+            {props.zones.map((z) => (
+              <option key={z.id} value={z.id}>
+                {z.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid grid-cols-[minmax(0,1fr)_88px] items-end gap-3">
           <label className="block font-medium">
-            Zone
-            <select value={f.zone} onChange={set("zone")} className={input}>
-              <option value="">Choose…</option>
-              {props.zones.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.name}
+            Picture
+            <select value={f.dish} onChange={set("dish")} className={input}>
+              {DISH_KINDS.map((d) => (
+                <option key={d.kind} value={d.kind}>
+                  {d.label}
                 </option>
               ))}
             </select>
           </label>
-          <label className="block font-medium">
-            Icon
-            <input value={f.emoji} onChange={set("emoji")} className={`${input} text-center`} />
-          </label>
+          <DishArt kind={f.dish as DishKind} className="h-[60px] w-[88px] rounded-xl" scale={1.1} />
         </div>
         <label className="block font-medium">
           Address

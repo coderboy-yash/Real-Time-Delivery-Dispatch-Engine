@@ -1,11 +1,21 @@
 @import "tailwindcss";
 
+/* VOICE  everyday: a busy street-food counter, loud but tidy
+   IDEA   the counter's printed menu card and the paper order ticket
+   PICTURE plated dishes drawn top-down on a chilli-red counter
+   COLOUR chilli red ground for the header band, turmeric page, paper-white cards, warm ink
+   TYPE   Rubik 800 for display, Rubik 400/500 for text
+   LAYOUT red band (title + spread) about 30% of the first screen, restaurants straight under it */
+
 @theme {
-  --color-brand: #dc2626;
-  --color-brand-dark: #b91c1c;
-  --color-sun: #facc15;
-  --color-cream: #fff4c2; /* warm BiteRush yellow behind the white cards */
-  --color-ink: #1c1917;
+  --font-sans: "Rubik", ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #d7261e; /* chilli */
+  --color-brand-dark: #a8160f;
+  --color-sun: #ffc72c; /* turmeric */
+  --color-cream: #ffe9a8; /* the page: turmeric, softened */
+  --color-paper: #fffdf6;
+  --color-ink: #2b1712;
+  --color-leaf: #1f8a3a;
 }
 
 html,
@@ -16,4 +26,42 @@ body,
 body {
   background: var(--color-cream);
   color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+/* The order ticket: paper with a torn zig-zag bottom edge. */
+.ticket {
+  position: relative;
+  background: var(--color-paper);
+  margin-bottom: 10px;
+}
+.ticket::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 9px;
+  background:
+    linear-gradient(135deg, var(--color-paper) 50%, transparent 50%) 0 0 / 18px 9px repeat-x,
+    linear-gradient(225deg, var(--color-paper) 50%, transparent 50%) 0 0 / 18px 9px repeat-x;
+}
+.rule {
+  border-top: 2px dashed #ecd9a8;
+}
+
+/* Printed menu: a dotted leader from the dish to its price. */
+.leader {
+  flex: 1;
+  min-width: 16px;
+  border-bottom: 2px dotted #e6c983;
+  translate: 0 -5px;
+  margin: 0 8px;
 }

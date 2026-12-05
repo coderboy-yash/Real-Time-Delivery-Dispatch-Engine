@@ -13,13 +13,13 @@ export type Restaurant = {
   rating: number;
   priceForTwo: number;
   prepMin: number;
-  art: { emoji: string; from: string; to: string };
+  art: { kind?: string; emoji?: string; from?: string; to?: string };
   menu?: { section: string; items: MenuItem[] }[];
 };
 
 export type Order = {
   id: string;
-  restaurant: { id: string; name: string; area: string; prepMin: number };
+  restaurant: { id: string; name: string; area: string; prepMin: number; kind?: string };
   lines: { id: string; name: string; price: number; qty: number; veg: boolean }[];
   bill: { itemTotal: number; deliveryFee: number; platformFee: number; taxes: number; total: number };
   address: { label: string; text: string };
