@@ -239,7 +239,7 @@ func milestones(hist []jobs.HistoryEntry) []TrackingEvent {
 // when they all arrive at the same moment.
 type legCache struct{ c ttlCache[*TrackingLeg] }
 
-const legTTL = 10 * time.Second
+const legTTL = 3 * time.Second // short: the leg starts where the rider was; viewers still share one call
 
 func (l *legCache) get(_ context.Context, router Router, key string, from, to geo.LatLng, toName string) *TrackingLeg {
 	leg, err := l.c.get(key, func() (*TrackingLeg, time.Duration, error) {

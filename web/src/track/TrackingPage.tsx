@@ -203,6 +203,16 @@ function StatusCard(props: { data: Tracking | null; error: string | null; accent
 
 const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
 
+/** The part of a road still ahead of the vehicle at `pos`. The leg from the
+ *  server can be a few seconds old (it starts where the rider WAS), so it is
+ *  always cut at the vehicle — otherwise the line trails behind it. */
+function ahead(path: RoadPath | null, pos: LngLat | null): FeatureCollection {
+  if (!path) return empty;
+  if (!pos) return line(path.pts);
+  const p = path.project(pos);
+  return line(path.from(p.off < 80 ? p.s : 0));
+}
+
 function line(coords: [number, number][]): FeatureCollection {
   return coords.length > 1
     ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] }
@@ -387,14 +397,14 @@ function TrackMap(props: { data: Tracking; accent: string }) {
       // vehicle glides straight to its reported spot.
       road.current = null;
       roadTo.current = d.leg?.to ?? "";
-      src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
+      src(map, "leg")?.setData(ahead(newLeg, from));
     }
     if (!from || distM(from, target) > 3000) {
       // First sighting (or a big jump): appear there, facing along its road.
       tilt.current = 0;
       placeVehicle(map, target, newLeg ? newLeg.at(12) : undefined);
       road.current = newLeg;
-      src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
+      src(map, "leg")?.setData(ahead(newLeg, target));
       return;
     }
 
@@ -409,22 +419,23 @@ function TrackMap(props: { data: Tracking; accent: string }) {
     const step = (now: number) => {
       const t = Math.min(1, (now - startedAt) / duration);
       let at: LngLat;
-      let ahead: LngLat;
+      let nextPt: LngLat;
       if (alongRoad) {
         const s = start.s + (end.s - start.s) * t;
         at = path.at(s);
-        ahead = path.at(s + 12); // heading of the road just ahead
+        nextPt = path.at(s + 12); // heading of the road just ahead
         src(map, "leg")?.setData(line(path.from(s)));
       } else {
         at = [from[0] + (target[0] - from[0]) * t, from[1] + (target[1] - from[1]) * t];
-        ahead = target;
+        nextPt = target;
+        src(map, "leg")?.setData(ahead(newLeg ?? path, at));
       }
-      placeVehicle(map, at, ahead);
+      placeVehicle(map, at, nextPt);
       if (t < 1) {
         anim.current = requestAnimationFrame(step);
       } else {
         road.current = newLeg;
-        src(map, "leg")?.setData(newLeg ? line(newLeg.pts) : empty);
+        src(map, "leg")?.setData(ahead(newLeg, at));
       }
     };
     anim.current = requestAnimationFrame(step);
