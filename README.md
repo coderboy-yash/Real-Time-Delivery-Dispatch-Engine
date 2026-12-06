@@ -15,7 +15,7 @@ servers crash.
 
 ![A customer tracking their BiteRush order: the rider's scooter moves along the road route](docs/screenshots/biterush-tracking.jpg)
 
-🎬 **[Watch the 40-second demo](docs/demo/biterush-order-to-delivery.mp4)**: a BiteRush order is placed, a rider is assigned in 5 s and rides to the restaurant and on to the door (the rides at 8×).
+🎬 **[Watch the 75-second showcase](docs/demo/dispatch-engine-showcase.mp4)**: what the engine is, how any app plugs into it, a live BiteRush order from placement to delivery (rides at 8×), and every client, admin and engine screen. Short version: [40-second order demo](docs/demo/biterush-order-to-delivery.mp4).
 
 ## Highlights
 
