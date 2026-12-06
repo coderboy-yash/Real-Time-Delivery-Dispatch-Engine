@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   go:
+    name: Go — proto, lint, test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -20,6 +21,19 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Install buf
+        uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      - name: Install protobuf generators (pinned)
+        run: make tools
+      - name: Proto lint + generated code is up to date
+        run: |
+          make proto
+          git diff --exit-code -- gen/ || {
+            echo "::error::gen/ is out of date. Run 'make proto' and commit."
+            exit 1
+          }
       - name: Build
         run: go build ./...
       - name: Lint
@@ -30,6 +44,7 @@ jobs:
         run: go test -race -p 2 ./...
 
   web:
+    name: UI — type-check, build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
