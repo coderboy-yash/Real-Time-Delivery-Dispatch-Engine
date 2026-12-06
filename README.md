@@ -15,7 +15,7 @@ servers crash.
 
 ![A customer tracking their BiteRush order: the rider's scooter moves along the road route](docs/screenshots/biterush-tracking.jpg)
 
-🎬 **[Watch the 1-minute demo](docs/demo/biterush-order-to-delivery.mp4)**: a BiteRush order from checkout to a rider assigned in about 9 s, then a live ride to the door.
+🎬 **[Watch the 40-second demo](docs/demo/biterush-order-to-delivery.mp4)**: a BiteRush order is placed, a rider is assigned in 5 s and rides to the restaurant and on to the door (the rides at 8×).
 
 ## Highlights
 
