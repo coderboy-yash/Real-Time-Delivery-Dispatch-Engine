@@ -13,7 +13,7 @@ time, shows customers and operations staff live maps, and keeps working when
 parts of it fail: no lost orders and no rider assigned twice, even when
 servers crash.
 
-![Two demo platforms on one engine](docs/results/screenshot-liveops.png)
+![A customer tracking their BiteRush order: the rider's scooter moves along the road route](docs/screenshots/biterush-tracking.jpg)
 
 ## Highlights
 
@@ -59,6 +59,36 @@ servers crash.
 | Database invariants after the run | no rider with 2 jobs, nothing stuck, outbox drained |
 
 `make scenarios` re-runs these checks against the running stack.
+
+## Screenshots
+
+Everything below runs locally on one laptop, with open-source map data.
+
+### Dispatch Engine: the engine's own console
+
+| | |
+|---|---|
+| <img src="docs/screenshots/engine-platform.jpg" alt="Platform page" width="100%"><br>**Platform: infrastructure health, throughput, rain mode, dispatch cluster** | <img src="docs/screenshots/engine-clients.jpg" alt="Clients page" width="100%"><br>**Clients: each platform's keys, riders and jobs** |
+| <img src="docs/screenshots/engine-clients-job.jpg" alt="Job timeline" width="100%"><br>**Every job's dispatch timeline: offers, timeouts, pickup, delivery** | <img src="docs/screenshots/engine-docs.jpg" alt="Docs quickstart" width="100%"><br>**Docs: quickstart and integration guides** |
+| <img src="docs/screenshots/engine-docs-busy.jpg" alt="Busy riders docs" width="100%"><br>**Docs: busy riders and bad weather** | <img src="docs/screenshots/engine-docs-api.jpg" alt="API reference" width="100%"><br>**API reference, generated from the OpenAPI spec** |
+
+### BiteRush: demo food-delivery platform (Swiggy-style)
+
+| | |
+|---|---|
+| <img src="docs/screenshots/biterush-home.jpg" alt="BiteRush home" width="100%"><br>**Home** | <img src="docs/screenshots/biterush-home-2.jpg" alt="Restaurant list" width="100%"><br>**Restaurants with offers and real food photos** |
+| <img src="docs/screenshots/biterush-restaurant.jpg" alt="Restaurant menu" width="100%"><br>**Restaurant menu** | <img src="docs/screenshots/biterush-checkout.jpg" alt="Checkout" width="100%"><br>**Checkout: delivery radius, offers, bill** |
+| <img src="docs/screenshots/biterush-tracking.jpg" alt="Live tracking" width="100%"><br>**Live tracking (hosted by the engine, embedded)** | <img src="docs/screenshots/biterush-admin-liveops.jpg" alt="Admin Live ops" width="100%"><br>**Admin → Live ops: every rider and order, with alerts** |
+| <img src="docs/screenshots/biterush-admin-restaurants.jpg" alt="Admin restaurants" width="100%"><br>**Admin → Restaurants** | <img src="docs/screenshots/biterush-admin-menu.jpg" alt="Admin menu editor" width="100%"><br>**Admin → Menu editor** |
+| <img src="docs/screenshots/biterush-admin-drivers.jpg" alt="Admin delivery partners" width="100%"><br>**Admin → Delivery partners and shifts** | <img src="docs/screenshots/biterush-admin-orders.jpg" alt="Admin orders" width="100%"><br>**Admin → Orders with live delivery status** |
+
+### OrderNow: demo 10-minute grocery app on dark stores (Blinkit-style)
+
+| | |
+|---|---|
+| <img src="docs/screenshots/ordernow-home.jpg" alt="OrderNow home" width="100%"><br>**Home: delivery time from the fastest dark store** | <img src="docs/screenshots/ordernow-category.jpg" alt="Category" width="100%"><br>**Aisle view** |
+| <img src="docs/screenshots/ordernow-cart.jpg" alt="Cart" width="100%"><br>**Cart and bill** | <img src="docs/screenshots/ordernow-tracking.jpg" alt="Tracking" width="100%"><br>**Order tracking (same engine widget, OrderNow's colours)** |
+| <img src="docs/screenshots/ordernow-admin-liveops.jpg" alt="OrderNow Live ops" width="100%"><br>**Admin → Live ops across all dark stores** | |
 
 ## Run it locally
 
