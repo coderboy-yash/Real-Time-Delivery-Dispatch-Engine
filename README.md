@@ -1,5 +1,7 @@
 # Real-Time Delivery Dispatch Engine
 
+[![CI](https://github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/coderboy-yash/Real-Time-Delivery-Dispatch-Engine/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Real-time rider dispatch as an API**, in Go: the system that decides
 **which rider gets each order**, the problem behind every order on platforms
 like Swiggy, Zomato, Zepto and Blinkit. It is a multi-tenant engine that any
@@ -213,3 +215,7 @@ end-to-end tests against real PostgreSQL, Valkey and Kafka in Docker. Run
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
 available under the Open Database License (ODbL). Background map tiles from
 [Protomaps](https://protomaps.com).
+
+## License
+
+[MIT](LICENSE) for the code. Map data stays under ODbL (above); photo credits are listed in each demo app.
